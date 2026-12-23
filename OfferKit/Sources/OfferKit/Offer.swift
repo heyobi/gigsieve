@@ -1,0 +1,68 @@
+import Foundation
+
+/// Gig platforms we know how to reason about. Names are used only inside the app (never in store assets).
+/// Prop 22 treats one network company as one platform, so rides and eats from the same company share `prop22Group`.
+public enum Platform: String, Codable, CaseIterable, Sendable {
+    case uberEats, uber, doorDash, instacart, grubhub, amazonFlex, other
+
+    public var prop22Group: String {
+        switch self {
+        case .uberEats, .uber: return "uber"
+        default: return rawValue
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .uberEats: return "Uber Eats"
+        case .uber: return "Uber"
+        case .doorDash: return "DoorDash"
+        case .instacart: return "Instacart"
+        case .grubhub: return "Grubhub"
+        case .amazonFlex: return "Amazon Flex"
+        case .other: return "Other"
+        }
+    }
+}
+
+/// One offer as read from the screen. Every field the card did not show stays nil; the model is cautious about gaps.
+public struct Offer: Codable, Equatable, Sendable {
+    public var platform: Platform
+    /// Total shown pay, in dollars.
+    public var pay: Double
+    /// True when the card says the pay includes an expected tip.
+    public var includesTip: Bool
+    /// Total engaged minutes the card shows (pickup + drop-off), if shown.
+    public var minutes: Double?
+    /// Total engaged miles the card shows, if shown.
+    public var miles: Double?
+    /// Number of orders/stops in the offer.
+    public var stops: Int
+    /// Store or restaurant name, if shown (used for wait-time and tip history, never sent anywhere).
+    public var store: String?
+    /// Minutes until "deliver by" time, when the card shows a deadline instead of a duration.
+    public var deliverByMinutes: Double?
+    public var seenAt: Date
+
+    public init(platform: Platform, pay: Double, includesTip: Bool = false, minutes: Double? = nil,
+                miles: Double? = nil, stops: Int = 1, store: String? = nil, deliverByMinutes: Double? = nil,
+                seenAt: Date = Date()) {
+        self.platform = platform; self.pay = pay; self.includesTip = includesTip; self.minutes = minutes
+        self.miles = miles; self.stops = stops; self.store = store; self.deliverByMinutes = deliverByMinutes
+        self.seenAt = seenAt
+    }
+
+    /// Engaged minutes: the shown duration, else the deliver-by window, else a cautious guess from miles.
+    public var engagedMinutes: Double {
+        if let m = minutes, m > 0 { return m }
+        if let d = deliverByMinutes, d > 0 { return d }
+        if let mi = miles { return max(10, mi * 3.2 + 8) }  // ~19 mph city driving + 8 min handling
+        return 30
+    }
+
+    /// A stable key for deduplication: same platform, same pay, same minute.
+    public var dedupeKey: String {
+        let minute = Int(seenAt.timeIntervalSince1970 / 60)
+        return "\(platform.rawValue)|\(Int((pay * 100).rounded()))|\(minute)"
+    }
+}

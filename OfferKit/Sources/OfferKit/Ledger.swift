@@ -1,0 +1,148 @@
+import Foundation
+
+/// Event-sourced, append-only record of the driver's work. Everything else (week totals, opportunity, regime)
+/// is recomputed from these events, so a gap or a duplicate import never corrupts state.
+/// The platform's own records are the truth; our screen capture is only a sensor that may be switched off.
+public enum LedgerEvent: Codable, Equatable, Sendable {
+    case online(platforms: [Platform], at: Date)
+    case offline(at: Date)
+    case offerSeen(Offer)
+    case offerTaken(key: String, at: Date)
+    case offerSkipped(key: String, at: Date)
+    case delivered(Delivery)
+    /// A weekly Prop 22 adjustment line from the platform statement (ground truth for calibration).
+    case prop22Adjustment(group: String, weekStart: Date, amount: Double)
+
+    public var at: Date {
+        switch self {
+        case .online(_, let d), .offline(let d), .offerTaken(_, let d), .offerSkipped(_, let d): return d
+        case .offerSeen(let o): return o.seenAt
+        case .delivered(let d): return d.completedAt
+        case .prop22Adjustment(_, let d, _): return d
+        }
+    }
+
+    /// Idempotency key: importing the same row twice (screen OCR, CSV, email) changes nothing.
+    public var key: String {
+        switch self {
+        case .online(_, let d): return "on|\(Int(d.timeIntervalSince1970))"
+        case .offline(let d): return "off|\(Int(d.timeIntervalSince1970))"
+        case .offerSeen(let o): return "seen|\(o.dedupeKey)"
+        case .offerTaken(let k, _): return "take|\(k)"
+        case .offerSkipped(let k, _): return "skip|\(k)"
+        case .delivered(let d): return "del|\(d.platform.prop22Group)|\(Int(d.completedAt.timeIntervalSince1970 / 60))|\(Int((d.total * 100).rounded()))"
+        case .prop22Adjustment(let g, let w, let a): return "p22|\(g)|\(Int(w.timeIntervalSince1970))|\(Int((a * 100).rounded()))"
+        }
+    }
+}
+
+/// One completed delivery as the platform's earnings screen breaks it down.
+public struct Delivery: Codable, Equatable, Sendable {
+    public var platform: Platform
+    public var completedAt: Date
+    public var engagedMinutes: Double
+    public var engagedMiles: Double
+    public var base: Double
+    public var tip: Double
+    public var promo: Double
+    public var pickupCity: String?
+    public var store: String?
+    /// Tip the offer card promised (for tip-honesty calibration), if we saw the offer.
+    public var shownTip: Double?
+
+    public init(platform: Platform, completedAt: Date, engagedMinutes: Double, engagedMiles: Double, base: Double,
+                tip: Double, promo: Double = 0, pickupCity: String? = nil, store: String? = nil, shownTip: Double? = nil) {
+        self.platform = platform; self.completedAt = completedAt; self.engagedMinutes = engagedMinutes
+        self.engagedMiles = engagedMiles; self.base = base; self.tip = tip; self.promo = promo
+        self.pickupCity = pickupCity; self.store = store; self.shownTip = shownTip
+    }
+
+    public var total: Double { base + tip + promo }
+}
+
+public struct WeekTotals: Equatable, Sendable {
+    public var engagedHours = 0.0
+    public var engagedMiles = 0.0
+    /// Base + promo: what counts toward the Prop 22 floor (tips excluded).
+    public var nonTipPay = 0.0
+    public var tips = 0.0
+    public var floor = 0.0
+    public var deliveries = 0
+    public var adjustment = 0.0
+
+    /// Positive = the week is currently below the floor by this many dollars (Regime A so far).
+    public var gapToFloor: Double { floor - nonTipPay }
+}
+
+public struct Ledger: Sendable {
+    public private(set) var events: [LedgerEvent] = []
+    private var keys: Set<String> = []
+
+    public init(events: [LedgerEvent] = []) { events.forEach { append($0) } }
+
+    /// Returns false when the event was already recorded.
+    @discardableResult
+    public mutating func append(_ e: LedgerEvent) -> Bool {
+        guard keys.insert(e.key).inserted else { return false }
+        let i = events.firstIndex { $0.at > e.at } ?? events.endIndex
+        events.insert(e, at: i)
+        return true
+    }
+
+    public var deliveries: [Delivery] {
+        events.compactMap { if case .delivered(let d) = $0 { return d } else { return nil } }
+    }
+
+    /// Prop 22 pay weeks run Monday 00:00 to Sunday 24:00 local time (Uber and DoorDash both use Monday starts).
+    public static func weekStart(_ d: Date, calendar: Calendar = .current) -> Date {
+        var cal = calendar; cal.firstWeekday = 2
+        return cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d
+    }
+
+    public func weekTotals(group: String, weekOf: Date, table: Prop22Table = .ca2026,
+                           calendar: Calendar = .current) -> WeekTotals {
+        let start = Self.weekStart(weekOf, calendar: calendar)
+        let end = start.addingTimeInterval(7 * 86400)
+        var t = WeekTotals()
+        for d in deliveries where d.platform.prop22Group == group && d.completedAt >= start && d.completedAt < end {
+            t.engagedHours += d.engagedMinutes / 60
+            t.engagedMiles += d.engagedMiles
+            t.nonTipPay += d.base + d.promo
+            t.tips += d.tip
+            t.floor += table.floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
+            t.deliveries += 1
+        }
+        for case .prop22Adjustment(let g, let w, let a) in events where g == group && w >= start && w < end {
+            t.adjustment += a
+        }
+        return t
+    }
+
+    /// Days of this week (up to `now`) with no events at all: the app asks the driver to open Earnings and scroll.
+    public func missingDays(weekOf now: Date, workedWeekdays: Set<Int>, calendar: Calendar = .current) -> [Date] {
+        let start = Self.weekStart(now, calendar: calendar)
+        var out: [Date] = []
+        var day = start
+        while day < calendar.startOfDay(for: now) {
+            let next = day.addingTimeInterval(86400)
+            let wd = calendar.component(.weekday, from: day)
+            if workedWeekdays.contains(wd) && !events.contains(where: { $0.at >= day && $0.at < next }) {
+                out.append(day)
+            }
+            day = next
+        }
+        return out
+    }
+
+    /// Shown-vs-actual tip ratio for a platform (and store, when there is enough data there).
+    public func tipRatio(platform: Platform, store: String? = nil, minSamples: Int = 5) -> Double {
+        func ratio(_ ds: [Delivery]) -> Double? {
+            let pairs = ds.compactMap { d in d.shownTip.map { ($0, d.tip) } }.filter { $0.0 > 0.5 }
+            guard pairs.count >= minSamples else { return nil }
+            return pairs.map { $0.1 }.reduce(0, +) / pairs.map { $0.0 }.reduce(0, +)
+        }
+        let mine = deliveries.filter { $0.platform.prop22Group == platform.prop22Group }
+        if let s = store, let r = ratio(mine.filter { $0.store == s }) { return min(r, 1.5) }
+        return min(ratio(mine) ?? 1, 1.5)
+    }
+}

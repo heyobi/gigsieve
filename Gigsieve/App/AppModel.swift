@@ -1,0 +1,140 @@
+import Foundation
+import OfferKit
+import SwiftUI
+
+/// App state. Everything is stored on this phone (App Group container shared with the watcher).
+/// There is no network code in this target: cloud features will live behind `CloudGate` (Coach subscription only).
+@MainActor
+final class AppModel: ObservableObject {
+    enum Tab: Hashable { case live, week, settings }
+    enum Plan: String, Codable, CaseIterable { case free, pro }
+
+    @Published var tab: Tab = .live
+    @Published var consented: Bool { didSet { defaults.set(consented, forKey: "consented") } }
+    @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
+    @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
+    @Published var weeklyHoursGoal: Double { didSet { defaults.set(weeklyHoursGoal, forKey: "weeklyHours"); writeSnapshot() } }
+    @Published var activePlatform: Platform { didSet { defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot() } }
+    @Published var speak: Bool { didSet { defaults.set(speak, forKey: "speak"); writeSnapshot() } }
+
+    @Published private(set) var ledger = Ledger()
+    @Published private(set) var last: (offer: Offer, verdict: Verdict, lines: [String])?
+    @Published private(set) var demoCard: SampleCard?
+    @Published private(set) var demoBusy = false
+    @Published private(set) var watching = false
+
+    let valueModel = ValueModel()
+    let parser = OfferParser()
+    let speaker = Speaker()
+    private let defaults = UserDefaults(suiteName: Shared.appGroup) ?? .standard
+    private var bridge: WatcherBridge?
+
+    init() {
+        let d = UserDefaults(suiteName: Shared.appGroup) ?? .standard
+        consented = d.bool(forKey: "consented")
+        profile = Self.load("profile", d) ?? DriverProfile()
+        plan = Plan(rawValue: d.string(forKey: "plan") ?? "") ?? .free
+        weeklyHoursGoal = d.object(forKey: "weeklyHours") as? Double ?? 30
+        activePlatform = Platform(rawValue: d.string(forKey: "platform") ?? "") ?? .uberEats
+        speak = d.object(forKey: "speak") as? Bool ?? true
+        ledger = LedgerStore.load() ?? DemoData.ledger(now: Date())
+        bridge = WatcherBridge { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } }
+        writeSnapshot()
+    }
+
+    // MARK: decisions
+
+    func decide(_ offer: Offer, now: Date = Date()) -> Verdict {
+        guard plan == .pro else { return valueModel.rulesVerdict(offer, profile: profile) }
+        return valueModel.verdict(offer, profile: profile, context: context(for: offer, now: now))
+    }
+
+    func context(for offer: Offer, now: Date) -> MarketContext {
+        let cal = Calendar.current
+        let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
+        let perHour = opp.perHour(weekday: cal.component(.weekday, from: now), hour: cal.component(.hour, from: now))
+        let regime = regime(for: offer.platform.prop22Group, now: now)
+        return MarketContext(opportunityPerHour: perHour,
+                             regimeAProbability: profile.prop22 ? regime.probabilityRegimeA : 0,
+                             tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store))
+    }
+
+    func regime(for group: String, now: Date = Date()) -> RegimeForecast.Result {
+        let week = ledger.weekTotals(group: group, weekOf: now)
+        let onlineHoursSoFar = week.engagedHours / 0.6
+        let remaining = max(0, weeklyHoursGoal - onlineHoursSoFar)
+        return RegimeForecast(city: profile.city).forecast(week: week, remainingHours: remaining,
+                                                           history: DemoData.hourSamples(ledger))
+    }
+
+    // MARK: demo mode (synthetic cards → real Vision OCR → parser → verdict)
+
+    func playDemo(_ card: SampleCard) {
+        demoCard = card
+        demoBusy = true
+        let platform = card.platform
+        Task.detached(priority: .userInitiated) {
+            let lines: [String]
+            if let img = CardRenderer.screen(card) { lines = (try? TextReader.lines(in: img)) ?? [] } else { lines = [] }
+            await MainActor.run {
+                self.demoBusy = false
+                self.handle(lines: lines, platform: platform, now: card.expected.deliverByMinutes == nil ? Date() : SampleCard.referenceNow)
+            }
+        }
+    }
+
+    func handle(lines: [String], platform: Platform, now: Date = Date(), voice: Bool = true) {
+        guard let parsed = parser.parse(lines: lines, platform: platform, now: now) else { return }
+        let verdict = decide(parsed.offer, now: now)
+        last = (parsed.offer, verdict, lines)
+        if speak && voice { speaker.say(verdict) }
+        Haptics.verdict(verdict.kind)
+    }
+
+    private func handleWatcher(_ text: Shared.OfferText) {
+        watching = true
+        // The watcher already spoke the verdict; the app only shows it and records the offer.
+        handle(lines: text.lines, platform: activePlatform, now: text.at, voice: false)
+        if let o = last?.offer, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
+    }
+
+    func resetDemoData() {
+        ledger = DemoData.ledger(now: Date())
+        LedgerStore.save(ledger)
+        writeSnapshot()
+    }
+
+    /// Hands the watcher extension what it needs to give the full verdict on its own while the app sleeps.
+    func writeSnapshot() {
+        let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
+        let grid = (0...7).map { wd in (0..<24).map { h in wd == 0 ? 0 : opp.perHour(weekday: wd, hour: h) } }
+        var regimeA: [String: Double] = [:]
+        for g in ["uber", "doorDash", "instacart", "grubhub"] { regimeA[g] = regime(for: g).probabilityRegimeA }
+        let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
+                                          regimeA: regimeA, speak: speak,
+                                          profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())
+        try? JSONEncoder().encode(snap).write(to: Shared.snapshotURL, options: .atomic)
+    }
+
+    // MARK: storage helpers
+
+    private func save<T: Encodable>(_ v: T, _ key: String) {
+        if let data = try? JSONEncoder().encode(v) { defaults.set(data, forKey: key) }
+    }
+
+    private static func load<T: Decodable>(_ key: String, _ d: UserDefaults) -> T? {
+        d.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+}
+
+enum LedgerStore {
+    static var url: URL { Shared.container.appendingPathComponent("ledger.json") }
+    static func load() -> Ledger? {
+        guard let data = try? Data(contentsOf: url),
+              let events = try? JSONDecoder().decode([LedgerEvent].self, from: data) else { return nil }
+        return Ledger(events: events)
+    }
+    static func save(_ l: Ledger) {
+        try? JSONEncoder().encode(l.events).write(to: url, options: .atomic)
+    }
+}

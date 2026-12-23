@@ -1,0 +1,85 @@
+# XcodeGen spec. CI runs `xcodegen generate` to create Gigsieve.xcodeproj (not checked in).
+name: Gigsieve
+options:
+  bundleIdPrefix: com.heyobi
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+packages:
+  OfferKit:
+    path: OfferKit
+settings:
+  base:
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "5.0"
+targets:
+  Gigsieve:
+    type: application
+    platform: iOS
+    sources:
+      - Gigsieve
+    dependencies:
+      - package: OfferKit
+      - target: GigsieveWatcher
+    entitlements:
+      path: Gigsieve/Gigsieve.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.heyobi.gigsieve]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve
+        PRODUCT_NAME: Gigsieve
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_PREVIEWS: YES
+    info:
+      path: Gigsieve/Info.plist
+      properties:
+        CFBundleDisplayName: Gigsieve
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        LSApplicationCategoryType: public.app-category.productivity
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        # Spoken verdicts while the driver app is in front (like turn-by-turn voice prompts).
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+  GigsieveWatcher:
+    type: app-extension
+    platform: iOS
+    sources:
+      - GigsieveWatcher
+      - Gigsieve/App/Shared.swift
+    dependencies:
+      - package: OfferKit
+      - sdk: ReplayKit.framework
+    entitlements:
+      path: GigsieveWatcher/GigsieveWatcher.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.heyobi.gigsieve]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve.watcher
+        PRODUCT_NAME: GigsieveWatcher
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: GigsieveWatcher/Info.plist
+      properties:
+        CFBundleDisplayName: Gigsieve Watcher
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+schemes:
+  Gigsieve:
+    build:
+      targets:
+        Gigsieve: all
+    archive:
+      config: Release

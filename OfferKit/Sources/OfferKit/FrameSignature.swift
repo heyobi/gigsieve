@@ -1,0 +1,89 @@
+import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+
+/// A tiny 64×128 grey thumbnail of a screen frame. The watcher compares it with the last one and runs OCR
+/// only when the screen really changed, which keeps the phone cool (1–2 checks a second, OCR a few times a minute).
+public struct FrameSignature: Equatable, Sendable {
+    public static let width = 64
+    public static let height = 128
+    public var luma: [UInt8]
+
+    public init(luma: [UInt8]) {
+        precondition(luma.count == Self.width * Self.height)
+        self.luma = luma
+    }
+
+    /// Samples a full-resolution luma plane (e.g. plane 0 of a 420f pixel buffer) by nearest pixel.
+    public static func sample(luma base: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int) -> FrameSignature {
+        var out = [UInt8](repeating: 0, count: Self.width * Self.height)
+        for y in 0..<Self.height {
+            let sy = min(height - 1, (y * height + height / 2) / Self.height)
+            let row = base + sy * bytesPerRow
+            for x in 0..<Self.width {
+                let sx = min(width - 1, (x * width + width / 2) / Self.width)
+                out[y * Self.width + x] = row[sx]
+            }
+        }
+        return FrameSignature(luma: out)
+    }
+
+    /// Mean absolute difference, 0 (same) … 1 (inverted).
+    public func difference(_ other: FrameSignature) -> Double {
+        var sum = 0
+        for i in 0..<luma.count { sum += abs(Int(luma[i]) - Int(other.luma[i])) }
+        return Double(sum) / Double(luma.count * 255)
+    }
+
+    /// Rows (0…1 from the top) whose content changed: used to crop OCR to the region that moved (the offer card).
+    public func changedBand(from other: FrameSignature, threshold: Int = 24) -> ClosedRange<Double>? {
+        var first: Int?, last: Int?
+        for y in 0..<Self.height {
+            var rowDiff = 0
+            for x in 0..<Self.width { rowDiff += abs(Int(luma[y * Self.width + x]) - Int(other.luma[y * Self.width + x])) }
+            if rowDiff / Self.width > threshold { if first == nil { first = y }; last = y }
+        }
+        guard let f = first, let l = last else { return nil }
+        return Double(f) / Double(Self.height)...Double(l + 1) / Double(Self.height)
+    }
+
+    #if canImport(CoreGraphics)
+    public static func from(_ image: CGImage) -> FrameSignature? {
+        var out = [UInt8](repeating: 0, count: width * height)
+        let ok: Bool = out.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .low
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return ok ? FrameSignature(luma: out) : nil
+    }
+    #endif
+}
+
+/// Decides when a frame is worth reading. Keeps the last signature and enforces a minimum interval.
+public struct ChangeGate: Sendable {
+    public var minInterval: TimeInterval
+    public var threshold: Double
+    private var last: FrameSignature?
+    private var lastCheck: Date = .distantPast
+
+    public init(minInterval: TimeInterval = 0.6, threshold: Double = 0.02) {
+        self.minInterval = minInterval; self.threshold = threshold
+    }
+
+    /// True when enough time passed (cheap) — call before building a signature.
+    public func wantsFrame(at now: Date) -> Bool { now.timeIntervalSince(lastCheck) >= minInterval }
+
+    /// Returns the changed band (or the full frame on the first call) when OCR should run.
+    public mutating func check(_ sig: FrameSignature, at now: Date) -> ClosedRange<Double>? {
+        lastCheck = now
+        defer { last = sig }
+        guard let prev = last else { return 0...1 }
+        guard sig.difference(prev) >= threshold else { return nil }
+        return sig.changedBand(from: prev) ?? (0...1)
+    }
+}

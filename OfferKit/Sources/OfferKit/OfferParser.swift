@@ -1,0 +1,160 @@
+import Foundation
+
+/// Turns OCR'd lines (top to bottom) into an `Offer`.
+/// It looks for tokens and labels instead of fixed screen positions, so a moved or restyled card still parses.
+/// The phone needs no network for this; an optional cloud fallback for odd screens lives behind `CloudGate`.
+public struct OfferParser: Sendable {
+    public init() {}
+
+    public struct Result: Equatable, Sendable {
+        public var offer: Offer
+        /// 0...1, how sure the parser is that this screen is an offer card.
+        public var confidence: Double
+    }
+
+    private static let acceptWords = ["accept", "match", "tap to accept", "decline", "reject", "swipe to accept"]
+    private static let promoWords = ["boost", "promo", "surge", "peak", "bonus", "extra", "quest", "challenge"]
+    private static let totalWords = ["incl", "includes", "including", "guaranteed", "total", "est", "estimated"]
+    private static let noiseWords: Set<String> = [
+        "accept", "match", "decline", "reject", "delivery", "deliveries", "exclusive", "request", "new request",
+        "offer", "new offer", "order", "orders", "pickup", "pick up", "drop off", "dropoff", "tap to accept",
+        "swipe to accept", "includes expected tip", "incl. expected tip", "total", "shop & deliver", "shop and deliver",
+        "deliver by", "guaranteed", "details", "see details", "close", "back",
+    ]
+
+    /// - Parameters:
+    ///   - lines: recognised text lines, top to bottom.
+    ///   - platform: which app is in front (from the driver's active-apps setting or a learned layout hint).
+    ///   - now: the time used to resolve a "deliver by 7:42 PM" deadline.
+    public func parse(lines rawLines: [String], platform: Platform, now: Date = Date(),
+                      calendar: Calendar = .current) -> Result? {
+        let lines = rawLines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return nil }
+        let lower = lines.map { $0.lowercased() }
+
+        // Pay: score every dollar amount and keep the best.
+        var best: (score: Int, value: Double, index: Int)?
+        for (i, line) in lines.enumerated() {
+            let l = lower[i]
+            for v in Self.money(in: line) {
+                var s = 0
+                if Self.isMostlyMoney(line) { s += 3 }
+                if Self.totalWords.contains(where: { l.contains($0) }) { s += 2 }
+                if Self.promoWords.contains(where: { l.contains($0) }) || l.hasPrefix("+") { s -= 3 }
+                if l.contains("/hr") || l.contains("per hour") || l.contains("/mi") { s -= 4 }
+                if best == nil || s > best!.score || (s == best!.score && i < best!.index) {
+                    best = (s, v, i)
+                }
+            }
+        }
+        guard let pay = best, pay.value > 0, pay.value < 1000 else { return nil }
+
+        let includesTip = lower.contains { ($0.contains("incl") || $0.contains("includ")) && $0.contains("tip") }
+            || lower.contains { $0.contains("guaranteed") && $0.contains("tip") }
+
+        let minutes = Self.firstPreferringTotal(lower) { Self.minutes(in: $0) }
+        let miles = Self.miles(lower)
+        let stops = lower.compactMap { Self.stops(in: $0) }.max() ?? 1
+        let deliverBy = lower.compactMap { Self.deliverBy(in: $0, now: now, calendar: calendar) }.first
+
+        // Store: first plain-text line after the pay line that is not a label.
+        func isStoreLike(_ i: Int) -> Bool {
+            var l = lower[i]
+            for p in ["pickup:", "pick up:", "from "] where l.hasPrefix(p) { l = String(l.dropFirst(p.count)) }
+            l = l.trimmingCharacters(in: .whitespaces)
+            return !Self.noiseWords.contains(l)
+                && l.range(of: "[0-9$]", options: .regularExpression) == nil
+                && l.count >= 3 && l.count <= 40
+                && !Self.totalWords.contains(where: { l.hasPrefix($0) })
+                && !l.contains("tip")
+        }
+        let order = Array(lines.indices.dropFirst(pay.index + 1)) + Array(lines.indices.prefix(pay.index))
+        let store: String? = order.first(where: isStoreLike).map { i in
+            var s = lines[i]
+            for p in ["Pickup:", "Pick up:", "From "] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
+            return s.trimmingCharacters(in: .whitespaces)
+        }
+
+        var confidence = 0.4
+        if minutes != nil || deliverBy != nil { confidence += 0.2 }
+        if miles != nil { confidence += 0.2 }
+        if lower.contains(where: { l in Self.acceptWords.contains(where: { l.contains($0) }) }) { confidence += 0.2 }
+        guard miles != nil || minutes != nil || deliverBy != nil else { return nil }
+
+        let offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
+                          miles: miles, stops: stops, store: store, deliverByMinutes: deliverBy, seenAt: now)
+        return Result(offer: offer, confidence: min(1, confidence))
+    }
+
+    // MARK: token helpers
+
+    static func money(in s: String) -> [Double] {
+        let pattern = #"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = s as NSString
+        return re.matches(in: s, range: NSRange(location: 0, length: ns.length)).compactMap {
+            Double(ns.substring(with: $0.range(at: 1)).replacingOccurrences(of: ",", with: ""))
+        }
+    }
+
+    static func isMostlyMoney(_ s: String) -> Bool {
+        let stripped = s.replacingOccurrences(of: #"\$\s?[\d,]+(\.\d{1,2})?"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return stripped.count <= 3
+    }
+
+    static func minutes(in l: String) -> Double? {
+        if let m = capture(#"(\d+)\s*(?:h|hr|hrs|hour|hours)\b\s*(\d+)?\s*(?:m|min|mins|minutes)?"#, l) {
+            return (Double(m[0]) ?? 0) * 60 + (Double(m[1]) ?? 0)
+        }
+        if let m = capture(#"(\d+)\s*(?:min|mins|minutes)\b"#, l) { return Double(m[0]) }
+        return nil
+    }
+
+    static func miles(_ lower: [String]) -> Double? {
+        func one(_ l: String) -> Double? {
+            if let m = capture(#"(\d+(?:\.\d+)?)\s*(?:mi|miles|mile)\b"#, l) { return Double(m[0]) }
+            if let m = capture(#"(\d+(?:\.\d+)?)\s*(?:km|kilometers)\b"#, l), let km = Double(m[0]) { return km * 0.621371 }
+            return nil
+        }
+        if let t = lower.first(where: { $0.contains("total") && one($0) != nil }) { return one(t) }
+        let all = lower.compactMap(one)
+        return all.isEmpty ? nil : all.reduce(0, +)
+    }
+
+    static func stops(in l: String) -> Int? {
+        if let m = capture(#"(\d+)\s*(?:orders|deliveries|stops|drop-offs|dropoffs)\b"#, l) { return Int(m[0]) }
+        return nil
+    }
+
+    static func deliverBy(in l: String, now: Date, calendar: Calendar) -> Double? {
+        guard l.contains("deliver by") || l.contains("arrive by"),
+              let m = capture(#"(\d{1,2}):(\d{2})\s*(am|pm)?"#, l),
+              var h = Int(m[0]), let min = Int(m[1]) else { return nil }
+        if m[2] == "pm", h < 12 { h += 12 }
+        if m[2] == "am", h == 12 { h = 0 }
+        var c = calendar.dateComponents([.year, .month, .day], from: now)
+        c.hour = h; c.minute = min
+        guard var due = calendar.date(from: c) else { return nil }
+        if due < now { due = due.addingTimeInterval(86400) }
+        let mins = due.timeIntervalSince(now) / 60
+        return mins > 0 && mins < 240 ? mins : nil
+    }
+
+    static func firstPreferringTotal<T>(_ lower: [String], _ f: (String) -> T?) -> T? {
+        if let t = lower.first(where: { $0.contains("total") && f($0) != nil }) { return f(t) }
+        return lower.lazy.compactMap(f).first
+    }
+
+    /// Returns the capture groups of the first match ("" for groups that did not take part).
+    static func capture(_ pattern: String, _ s: String) -> [String]? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let m = re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length))
+        else { return nil }
+        let ns = s as NSString
+        return (1..<max(m.numberOfRanges, 2)).map { i in
+            let r = m.range(at: i)
+            return r.location == NSNotFound ? "" : ns.substring(with: r).lowercased()
+        }
+    }
+}

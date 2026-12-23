@@ -1,0 +1,53 @@
+import Foundation
+import OfferKit
+
+/// A believable sample week so the Week screen and the Pro model have something to show before real data exists.
+/// Clearly labelled "sample data" in the UI; replaced by the driver's own ledger as soon as they start.
+enum DemoData {
+    static func ledger(now: Date, calendar: Calendar = .current) -> Ledger {
+        var l = Ledger()
+        var rng = SplitMix64(seed: 7)
+        func r(_ lo: Double, _ hi: Double) -> Double { lo + Double(rng.next() % 10_000) / 10_000 * (hi - lo) }
+        let weekStart = Ledger.weekStart(now, calendar: calendar)
+        let stores = ["Sunny Noodle Bar", "Corner Taco Stand", "Maple Bakery", "Golden Wok", "Harbor Grill", "Plum Garden Cafe"]
+        // Past three weeks plus this week up to today: dinner shifts 17–21 on five days.
+        for dayOffset in stride(from: -21, to: 7, by: 1) {
+            let day = calendar.date(byAdding: .day, value: dayOffset, to: weekStart)!
+            guard day < now, [2, 3, 4, 6, 7].contains(calendar.component(.weekday, from: day)) else { continue }
+            let start = calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day)!
+            let end = calendar.date(byAdding: .hour, value: 4, to: start)!
+            guard end < now else { continue }
+            l.append(.online(platforms: [.uberEats, .doorDash], at: start))
+            var t = start.addingTimeInterval(r(300, 900))
+            while t < end {
+                let minutes = r(14, 34), miles = r(2, 9)
+                let platform: Platform = rng.next() % 3 == 0 ? .doorDash : .uberEats
+                let base = r(2.5, 6.5), tip = rng.next() % 4 == 0 ? 0 : r(1, 7)
+                let store = stores[Int(rng.next() % UInt64(stores.count))]
+                t = t.addingTimeInterval(minutes * 60)
+                l.append(.delivered(Delivery(platform: platform, completedAt: t, engagedMinutes: minutes, engagedMiles: miles,
+                                             base: base, tip: tip, pickupCity: "Los Angeles", store: store,
+                                             shownTip: store == "Harbor Grill" ? tip * 2.5 + 2 : tip)))
+                t = t.addingTimeInterval(r(240, 1500))
+            }
+            l.append(.offline(at: end))
+        }
+        return l
+    }
+
+    /// Per-hour samples for the regime forecast, from the ledger's own deliveries (hour buckets).
+    static func hourSamples(_ l: Ledger, calendar: Calendar = .current) -> [RegimeForecast.HourSample] {
+        var buckets: [Date: [Delivery]] = [:]
+        for d in l.deliveries {
+            let h = calendar.dateInterval(of: .hour, for: d.completedAt)!.start
+            buckets[h, default: []].append(d)
+        }
+        return buckets.values.map { ds in
+            let eh = ds.reduce(0) { $0 + $1.engagedMinutes } / 60
+            let mi = ds.reduce(0) { $0 + $1.engagedMiles }
+            let pay = ds.reduce(0) { $0 + $1.base + $1.promo }
+            return .init(engagedShare: min(1, eh), milesPerEngagedHour: mi / max(eh, 0.1),
+                         nonTipPerEngagedHour: pay / max(eh, 0.1))
+        }
+    }
+}

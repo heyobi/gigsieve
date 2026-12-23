@@ -1,0 +1,54 @@
+import XCTest
+@testable import OfferKit
+
+final class ParserTests: XCTestCase {
+    let parser = OfferParser()
+
+    func testAllSampleCardsParseFromTheirText() throws {
+        for card in SampleCard.all {
+            let r = try XCTUnwrap(parser.parse(lines: card.lines.map(\.text), platform: card.platform,
+                                               now: SampleCard.referenceNow), card.id)
+            assertMatches(r.offer, card)
+            XCTAssertGreaterThanOrEqual(r.confidence, 0.8, card.id)
+        }
+    }
+
+    func testTypicalOCRNoise() throws {
+        let r = try XCTUnwrap(parser.parse(lines: ["$ 12.40", "Includes expected tip", "26 mins (7.3 mi) total",
+                                                   "Blue Door Pizza", "Match"], platform: .uberEats))
+        XCTAssertEqual(r.offer.pay, 12.40, accuracy: 0.001)
+        XCTAssertEqual(r.offer.minutes, 26)
+        XCTAssertEqual(r.offer.miles!, 7.3, accuracy: 0.001)
+        XCTAssertEqual(r.offer.store, "Blue Door Pizza")
+    }
+
+    func testPerHourBadgeIsNotPay() throws {
+        let r = try XCTUnwrap(parser.parse(lines: ["$31.20/hr est.", "$8.40", "18 min (4.0 mi) total", "Accept"],
+                                           platform: .uberEats))
+        XCTAssertEqual(r.offer.pay, 8.40, accuracy: 0.001)
+    }
+
+    func testEarningsScreenIsNotAnOffer() {
+        XCTAssertNil(parser.parse(lines: ["Earnings", "This week", "$412.50", "Trips 48"], platform: .uberEats))
+        XCTAssertNil(parser.parse(lines: ["You're online", "Finding requests"], platform: .uberEats))
+    }
+
+    func testHoursAndKilometres() {
+        XCTAssertEqual(OfferParser.minutes(in: "1 hr 5 min (16.2 mi) total"), 65)
+        XCTAssertEqual(OfferParser.minutes(in: "2 h"), 120)
+        XCTAssertEqual(OfferParser.miles(["19 min (5.0 km) total"])!, 3.107, accuracy: 0.01)
+        XCTAssertEqual(OfferParser.miles(["pickup 1.2 mi", "drop-off 3.3 mi"])!, 4.5, accuracy: 0.001)
+    }
+
+    func assertMatches(_ o: Offer, _ card: SampleCard, milesTolerance: Double = 0.02,
+                       file: StaticString = #filePath, line: UInt = #line) {
+        let e = card.expected
+        XCTAssertEqual(o.pay, e.pay, accuracy: 0.001, "\(card.id) pay", file: file, line: line)
+        XCTAssertEqual(o.includesTip, e.includesTip, "\(card.id) tip", file: file, line: line)
+        XCTAssertEqual(o.minutes, e.minutes, "\(card.id) minutes", file: file, line: line)
+        if let m = e.miles { XCTAssertEqual(o.miles ?? -1, m, accuracy: milesTolerance, "\(card.id) miles", file: file, line: line) }
+        if let d = e.deliverByMinutes { XCTAssertEqual(o.deliverByMinutes ?? -1, d, accuracy: 0.5, "\(card.id) deadline", file: file, line: line) }
+        XCTAssertEqual(o.stops, e.stops, "\(card.id) stops", file: file, line: line)
+        XCTAssertEqual(o.store, e.store, "\(card.id) store", file: file, line: line)
+    }
+}

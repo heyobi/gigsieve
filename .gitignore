@@ -1,0 +1,11 @@
+*.xcodeproj/
+build/
+shots/
+ocr/
+.build/
+.swiftpm/
+DerivedData/
+*.p12
+*.p8
+*.mobileprovision
+RESEARCH.md

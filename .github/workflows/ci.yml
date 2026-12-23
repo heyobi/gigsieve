@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offerkit:
+    name: OfferKit tests + OCR golden images
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: swift test (parser, value model, ledger, regime, cost gate, Vision OCR on synthetic cards)
+        run: |
+          set -o pipefail
+          cd OfferKit
+          OCR_ARTIFACTS="$GITHUB_WORKSPACE/ocr" swift test 2>&1 | tee ../swift-test.log | tail -n 60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-golden
+          path: |
+            ocr/
+            swift-test.log
+
+  app:
+    name: App build + simulator screenshots
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build for the simulator
+        run: |
+          brew install xcodegen && xcodegen generate
+          set -o pipefail
+          xcodebuild build -project Gigsieve.xcodeproj -scheme Gigsieve -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO | tail -n 40
+      - name: Screenshots of the demo tour
+        run: bash scripts/sim-shots.sh "iPhone 17 Pro" shots/iphone
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/
