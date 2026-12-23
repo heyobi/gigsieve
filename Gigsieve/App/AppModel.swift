@@ -10,6 +10,8 @@ final class AppModel: ObservableObject {
     enum Plan: String, Codable, CaseIterable { case free, pro }
 
     @Published var tab: Tab = .live
+    /// CI screenshot tour only.
+    @Published var showDiagnosticsForShots = false
     @Published var consented: Bool { didSet { defaults.set(consented, forKey: "consented") } }
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
@@ -22,12 +24,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var demoCard: SampleCard?
     @Published private(set) var demoBusy = false
     @Published private(set) var watching = false
+    @Published private(set) var inAppWatching = false
+    @Published private(set) var watchError: String?
 
     let valueModel = ValueModel()
     let parser = OfferParser()
     let speaker = Speaker()
     private let defaults = UserDefaults(suiteName: Shared.appGroup) ?? .standard
     private var bridge: WatcherBridge?
+    private var screenWatcher: AnyObject?
+    private let liveActivity = LiveActivityController()
 
     init() {
         let d = UserDefaults(suiteName: Shared.appGroup) ?? .standard
@@ -95,7 +101,38 @@ final class AppModel: ObservableObject {
         watching = true
         // The watcher already spoke the verdict; the app only shows it and records the offer.
         handle(lines: text.lines, platform: activePlatform, now: text.at, voice: false)
+        if let last { liveActivity.show(offer: last.offer, verdict: last.verdict) }
         if let o = last?.offer, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
+    }
+
+    // MARK: in-app watcher (iOS 27)
+
+    @available(iOS 27.0, *)
+    func toggleInAppWatch() {
+        watchError = nil
+        let watcher = (screenWatcher as? ScreenWatcher) ?? makeWatcher()
+        if inAppWatching { watcher.stop() } else { writeSnapshot(); watcher.start() }
+    }
+
+    @available(iOS 27.0, *)
+    private func makeWatcher() -> ScreenWatcher {
+        let w = ScreenWatcher { [weak self] state in
+            Task { @MainActor in self?.watcherChanged(state) }
+        }
+        screenWatcher = w
+        return w
+    }
+
+    private func watcherChanged(_ state: WatchState) {
+        switch state {
+        case .running:
+            inAppWatching = true
+            liveActivity.start(platform: activePlatform.displayName)
+        case .stopped(let error):
+            inAppWatching = false
+            watchError = error
+            liveActivity.end()
+        }
     }
 
     func resetDemoData() {

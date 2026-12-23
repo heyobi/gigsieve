@@ -25,6 +25,7 @@ struct RootView: View {
                 SettingsView().tabItem { Label("Rules", systemImage: "slider.horizontal.3") }.tag(AppModel.Tab.settings)
             }
             .tint(Theme.accent)
+            .sheet(isPresented: $model.showDiagnosticsForShots) { NavigationStack { DiagnosticsView() } }
         } else {
             ConsentView()
         }

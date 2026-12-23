@@ -34,4 +34,68 @@ enum Shared {
         var speak: Bool
         var profileJSON: Data
     }
+
+    static func handOver(_ text: OfferText) {
+        guard let data = try? JSONEncoder().encode(text) else { return }
+        try? data.write(to: offerURL, options: .atomic)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(offerNotification as CFString), nil, nil, true)
+    }
+
+    // MARK: diagnostics (stay on this phone unless the driver shares them)
+
+    static var statsURL: URL { container.appendingPathComponent("watcher-stats.json") }
+    static var recentURL: URL { container.appendingPathComponent("recent-offers.json") }
+
+    struct WatcherStats: Codable, Equatable {
+        enum Source: String, Codable { case inApp, broadcast }
+        var source: Source
+        var startedAt: Date
+        var updatedAt: Date
+        var stoppedAt: Date?
+        var batteryAtStart: Double?
+        var batteryNow: Double?
+        var framesLooked = 0
+        var ocrRuns = 0
+        var ocrMillisTotal = 0.0
+        var ocrMillisMax = 0.0
+        var offers = 0
+        var memoryMB = 0.0
+        var memoryPeakMB = 0.0
+
+        init(source: Source, startedAt: Date, batteryAtStart: Double?) {
+            self.source = source
+            self.startedAt = startedAt
+            updatedAt = startedAt
+            self.batteryAtStart = batteryAtStart
+            batteryNow = batteryAtStart
+        }
+
+        var hours: Double { max(updatedAt.timeIntervalSince(startedAt) / 3600, 0) }
+        var ocrMillisAverage: Double { ocrRuns == 0 ? 0 : ocrMillisTotal / Double(ocrRuns) }
+        /// Battery points lost per hour; nil until ten minutes have passed.
+        var batteryPerHour: Double? {
+            guard let a = batteryAtStart, let b = batteryNow, hours > 1.0 / 6 else { return nil }
+            return (a - b) * 100 / hours
+        }
+    }
+
+    static func loadStats() -> WatcherStats? {
+        (try? Data(contentsOf: statsURL)).flatMap { try? JSONDecoder().decode(WatcherStats.self, from: $0) }
+    }
+
+    static func loadRecent() -> [OfferText] {
+        (try? Data(contentsOf: recentURL)).flatMap { try? JSONDecoder().decode([OfferText].self, from: $0) } ?? []
+    }
+
+    /// Keeps the text (never the image) of the last 50 offers.
+    static func appendRecent(_ text: OfferText) {
+        let all = Array((loadRecent() + [text]).suffix(50))
+        try? JSONEncoder().encode(all).write(to: recentURL, options: .atomic)
+    }
+
+    static func clearDiagnostics() {
+        try? FileManager.default.removeItem(at: recentURL)
+        try? FileManager.default.removeItem(at: statsURL)
+    }
 }

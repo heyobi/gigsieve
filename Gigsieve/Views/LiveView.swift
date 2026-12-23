@@ -85,12 +85,7 @@ struct WatchCard: View {
             Text("Reads offer cards with on-device text recognition, about once a second, only while you watch. Images never leave this phone. Lock the screen or tap the red indicator to stop.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack {
-                BroadcastButton()
-                    .frame(width: 56, height: 56)
-                VStack(alignment: .leading) {
-                    Text("Start watching").font(.subheadline.weight(.semibold))
-                    Text("Turn the microphone OFF in the sheet.").font(.caption).foregroundStyle(.secondary)
-                }
+                WatchControl()
                 Spacer()
                 Picker("App", selection: $model.activePlatform) {
                     ForEach([Platform.uberEats, .doorDash, .instacart, .grubhub], id: \.self) { Text($0.displayName).tag($0) }
@@ -100,6 +95,32 @@ struct WatchCard: View {
         }
         .padding(18)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(.secondarySystemGroupedBackground)))
+    }
+}
+
+/// iOS 27: capture inside the app. Earlier: the system broadcast picker.
+struct WatchControl: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if #available(iOS 27.0, *) {
+            VStack(alignment: .leading, spacing: 4) {
+                Button { model.toggleInAppWatch() } label: {
+                    Label(model.inAppWatching ? "Stop watching" : "Start watching",
+                          systemImage: model.inAppWatching ? "stop.circle.fill" : "record.circle")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(model.inAppWatching ? .red : Theme.accent)
+                if let e = model.watchError { Text(e).font(.caption).foregroundStyle(.red) }
+            }
+        } else {
+            BroadcastButton().frame(width: 56, height: 56)
+            VStack(alignment: .leading) {
+                Text("Start watching").font(.subheadline.weight(.semibold))
+                Text("Turn the microphone OFF in the sheet.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

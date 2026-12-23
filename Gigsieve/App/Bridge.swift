@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 import OfferKit
 import UIKit
@@ -29,21 +28,6 @@ final class WatcherBridge {
               text.at > lastSeen else { return }
         lastSeen = text.at
         onOffer(text)
-    }
-}
-
-/// Short spoken verdicts. Ducks other audio (music, navigation) instead of stopping it.
-final class Speaker {
-    private let synth = AVSpeechSynthesizer()
-
-    func say(_ v: Verdict) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt,
-                                                         options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        synth.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: v.spoken)
-        u.rate = 0.55
-        synth.speak(u)
     }
 }
 

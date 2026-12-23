@@ -1,0 +1,155 @@
+import CoreVideo
+import Foundation
+import OfferKit
+import UIKit
+
+/// One frame → offer → verdict pipeline, shared by both watchers (compiled into the app and the broadcast extension):
+/// - iOS 27 in-app capture (`ScreenWatcher`, no 50 MB limit, accurate text recognition);
+/// - iOS 26 and earlier broadcast extension (`SampleHandler`, fast recognition only).
+/// It looks at most every `minInterval` seconds, runs OCR only when the screen changed and only on the band that changed,
+/// speaks the verdict itself and hands over text lines to the app. No image is ever stored or sent.
+final class WatchPipeline {
+    let source: Shared.WatcherStats.Source
+    private let fast: Bool
+    private var gate: ChangeGate
+    private let parser = OfferParser()
+    private let queue = DispatchQueue(label: "gigsieve.watch.ocr", qos: .userInitiated)
+    private let lock = NSLock()
+    private var busy = false
+    private var lastOfferKey = ""
+    private var stats: Shared.WatcherStats
+    private var lastStatsWrite = Date.distantPast
+    private let speaker = Speaker()
+
+    init(source: Shared.WatcherStats.Source, fast: Bool, minInterval: TimeInterval = 0.6) {
+        self.source = source
+        self.fast = fast
+        gate = ChangeGate(minInterval: minInterval, threshold: 0.02)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        stats = Shared.WatcherStats(source: source, startedAt: Date(), batteryAtStart: Self.battery())
+        writeStats(force: true)
+    }
+
+    func finish() {
+        lock.lock(); stats.stoppedAt = Date(); lock.unlock()
+        writeStats(force: true)
+    }
+
+    /// Call from the capture callback. Cheap when nothing changed: one 64×128 luma thumbnail.
+    func process(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, now: Date = Date()) {
+        lock.lock()
+        guard !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
+        stats.framesLooked += 1
+        guard let sig = Self.signature(pixels), let band = gate.check(sig, at: now) else {
+            lock.unlock(); writeStats(); return
+        }
+        busy = true
+        lock.unlock()
+
+        queue.async { [weak self] in
+            guard let self else { return }
+            autoreleasepool {
+                let t0 = Date()
+                let lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
+                let ms = Date().timeIntervalSince(t0) * 1000
+                var announce: Offer?
+                self.lock.lock()
+                self.stats.ocrRuns += 1
+                self.stats.ocrMillisTotal += ms
+                self.stats.ocrMillisMax = max(self.stats.ocrMillisMax, ms)
+                if let parsed = self.parser.parse(lines: lines, platform: .other, now: now), parsed.confidence >= 0.6,
+                   parsed.offer.dedupeKey != self.lastOfferKey {
+                    self.lastOfferKey = parsed.offer.dedupeKey
+                    self.stats.offers += 1
+                    announce = parsed.offer
+                }
+                self.busy = false
+                self.lock.unlock()
+                if let offer = announce {
+                    let text = Shared.OfferText(lines: lines, at: now)
+                    Shared.handOver(text)
+                    Shared.appendRecent(text)
+                    self.speak(offer, now: now)
+                }
+                self.writeStats(force: announce != nil)
+            }
+        }
+    }
+
+    // MARK: verdict without the app (the app may be asleep while the driver app is in front)
+
+    private func speak(_ offer: Offer, now: Date) {
+        guard let data = try? Data(contentsOf: Shared.snapshotURL),
+              let snap = try? JSONDecoder().decode(Shared.ContextSnapshot.self, from: data), snap.speak else { return }
+        var o = offer
+        o.platform = Platform(rawValue: snap.platform) ?? .other
+        let verdict = Self.verdict(o, snap: snap, now: now)
+        speaker.say(verdict)
+    }
+
+    static func verdict(_ o: Offer, snap: Shared.ContextSnapshot, now: Date) -> Verdict {
+        let profile = (try? JSONDecoder().decode(DriverProfile.self, from: snap.profileJSON)) ?? DriverProfile()
+        let model = ValueModel()
+        guard snap.pro else { return model.rulesVerdict(o, profile: profile) }
+        let cal = Calendar.current
+        let wd = cal.component(.weekday, from: now), h = cal.component(.hour, from: now)
+        let perHour = snap.perHour.indices.contains(wd) && snap.perHour[wd].indices.contains(h) ? snap.perHour[wd][h] : 15
+        let ctx = MarketContext(opportunityPerHour: perHour,
+                                regimeAProbability: profile.prop22 ? snap.regimeA[o.platform.prop22Group] ?? 0 : 0)
+        return model.verdict(o, profile: profile, context: ctx)
+    }
+
+    // MARK: diagnostics
+
+    private func writeStats(force: Bool = false) {
+        lock.lock()
+        let now = Date()
+        guard force || now.timeIntervalSince(lastStatsWrite) >= 5 else { lock.unlock(); return }
+        lastStatsWrite = now
+        let mb = Self.footprintMB()
+        stats.memoryMB = mb
+        stats.memoryPeakMB = max(stats.memoryPeakMB, mb)
+        stats.batteryNow = Self.battery()
+        stats.updatedAt = now
+        let snapshot = stats
+        lock.unlock()
+        if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: Shared.statsURL, options: .atomic) }
+    }
+
+    private static func battery() -> Double? {
+        let b = UIDevice.current.batteryLevel
+        return b < 0 ? nil : Double(b)
+    }
+
+    /// Physical memory this process uses, the number iOS compares with the extension limit.
+    static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+    }
+
+    // MARK: frames
+
+    /// Both watchers ask for 420f/420v frames: plane 0 is luma. BGRA is a fallback.
+    static func signature(_ pb: CVPixelBuffer) -> FrameSignature? {
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        if CVPixelBufferGetPlaneCount(pb) >= 1, let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
+            return FrameSignature.sample(luma: base.assumingMemoryBound(to: UInt8.self),
+                                         width: CVPixelBufferGetWidthOfPlane(pb, 0),
+                                         height: CVPixelBufferGetHeightOfPlane(pb, 0),
+                                         bytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(pb, 0))
+        }
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
+        // Raw BGRA bytes (channels mixed): not true luma, but stable enough to notice that the screen changed.
+        return FrameSignature.sample(luma: base.assumingMemoryBound(to: UInt8.self),
+                                     width: CVPixelBufferGetWidth(pb) * 4,
+                                     height: CVPixelBufferGetHeight(pb),
+                                     bytesPerRow: CVPixelBufferGetBytesPerRow(pb))
+    }
+}

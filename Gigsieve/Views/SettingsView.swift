@@ -46,8 +46,9 @@ struct SettingsView: View {
                     Text("Free and Pro run entirely on this phone and never contact a server. A future optional Coach subscription would add cloud backup and AI shift summaries.")
                 }
                 Section("Privacy") {
-                    Text("Gigsieve reads only the text of offer cards while you watch, on this phone. It never logs in to your driver accounts, never taps, and never sends screen images anywhere.")
+                    Text("Gigsieve reads only the text of offer cards while you watch, on this phone. It never logs in to your driver accounts, never taps, and never saves or sends screen images. The text of the last 50 offers is kept on this phone; you can see and clear it in Diagnostics.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    NavigationLink("Diagnostics") { DiagnosticsView() }
                 }
             }
             .navigationTitle("Rules")

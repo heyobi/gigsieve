@@ -1,0 +1,103 @@
+import CoreMedia
+import Foundation
+import ScreenCaptureKit
+import UIKit
+
+enum WatchState {
+    case running
+    case stopped(error: String?)
+}
+
+/// iOS 27 path: the app captures the screen itself after the driver agrees in the system picker.
+/// Runs in the app process (background mode `screen-capture`), so there is no 50 MB extension limit.
+@available(iOS 27.0, *)
+final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
+    private let onState: (WatchState) -> Void
+    private let frames = DispatchQueue(label: "gigsieve.watch.frames", qos: .userInitiated)
+    private var stream: SCStream?
+    private var pipeline: WatchPipeline?
+
+    init(onState: @escaping (WatchState) -> Void) {
+        self.onState = onState
+        super.init()
+        SCContentSharingPicker.shared.add(self)
+    }
+
+    deinit { SCContentSharingPicker.shared.remove(self) }
+
+    @MainActor
+    func start() {
+        let picker = SCContentSharingPicker.shared
+        var config = SCContentSharingPickerConfiguration()
+        config.showsMicrophoneControl = false
+        config.showsCameraControl = false
+        picker.defaultConfiguration = config
+        picker.isActive = true
+        picker.present()
+    }
+
+    @MainActor
+    func stop() {
+        let s = stream
+        finish(error: nil)
+        Task { try? await s?.stopCapture() }
+    }
+
+    private func finish(error: String?) {
+        stream = nil
+        pipeline?.finish()
+        pipeline = nil
+        onState(.stopped(error: error))
+    }
+
+    @MainActor
+    private func begin(_ filter: SCContentFilter) async {
+        let config = SCStreamConfiguration()
+        // Half the native pixels is plenty for offer text and keeps heat and memory down.
+        let native = UIScreen.main.nativeBounds.size
+        config.width = Int(native.width / 2)
+        config.height = Int(native.height / 2)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 2)
+        config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        config.queueDepth = 3
+        do {
+            let s = SCStream(filter: filter, configuration: config, delegate: self)
+            try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
+            pipeline = WatchPipeline(source: .inApp, fast: false)
+            stream = s
+            try await s.startCapture()
+            onState(.running)
+        } catch {
+            finish(error: error.localizedDescription)
+        }
+    }
+
+    // MARK: picker
+
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        Task { @MainActor in
+            if let current = self.stream { try? await current.updateContentFilter(filter) } else { await self.begin(filter) }
+        }
+    }
+
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {}
+
+    func contentSharingPickerStartDidFailWithError(_ error: any Error) {
+        onState(.stopped(error: error.localizedDescription))
+    }
+
+    // MARK: stream
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // Idle frames carry no image buffer.
+        guard type == .screen, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        pipeline?.process(pixels, orientation: .up)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        Task { @MainActor in
+            guard self.stream != nil else { return }
+            self.finish(error: error.localizedDescription)
+        }
+    }
+}

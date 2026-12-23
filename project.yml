@@ -23,6 +23,7 @@ targets:
     dependencies:
       - package: OfferKit
       - target: GigsieveWatcher
+      - target: GigsieveWidgets
     entitlements:
       path: Gigsieve/Gigsieve.entitlements
       properties:
@@ -44,7 +45,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         # Spoken verdicts while the driver app is in front (like turn-by-turn voice prompts).
-        UIBackgroundModes: [audio]
+        # screen-capture: the iOS 27 in-app watcher.
+        UIBackgroundModes: [audio, screen-capture]
+        NSSupportsLiveActivities: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -54,6 +57,8 @@ targets:
     sources:
       - GigsieveWatcher
       - Gigsieve/App/Shared.swift
+      - Gigsieve/Watch/WatchPipeline.swift
+      - Gigsieve/Watch/Speaker.swift
     dependencies:
       - package: OfferKit
       - sdk: ReplayKit.framework
@@ -76,6 +81,28 @@ targets:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
           RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+  GigsieveWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - GigsieveWidgets
+      - Gigsieve/Watch/VerdictActivity.swift
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve.widgets
+        PRODUCT_NAME: GigsieveWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: GigsieveWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Gigsieve
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
   Gigsieve:
     build:
