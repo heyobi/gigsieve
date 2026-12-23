@@ -21,7 +21,16 @@ public enum TextReader {
         return try run(handler, fast: fast, band: band)
     }
 
+    /// Accurate recognition needs the Neural Engine/GPU; where it is missing (virtual Macs in CI, some low-memory
+    /// moments) Vision throws, and we fall back to fast recognition instead of losing the offer.
     private static func run(_ handler: VNImageRequestHandler, fast: Bool, band: ClosedRange<Double>) throws -> [String] {
+        if fast { return try recognize(handler, fast: true, band: band) }
+        do { return try recognize(handler, fast: false, band: band) } catch {
+            return try recognize(handler, fast: true, band: band)
+        }
+    }
+
+    private static func recognize(_ handler: VNImageRequestHandler, fast: Bool, band: ClosedRange<Double>) throws -> [String] {
         let req = VNRecognizeTextRequest()
         req.recognitionLevel = fast ? .fast : .accurate
         req.usesLanguageCorrection = false

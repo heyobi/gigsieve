@@ -9,3 +9,4 @@ DerivedData/
 *.p8
 *.mobileprovision
 RESEARCH.md
+ci-out/
