@@ -62,7 +62,6 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         config.height = Int(native.height / 2)
         config.minimumFrameInterval = CMTime(value: 1, timescale: 2)
         config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-        config.queueDepth = 3
         do {
             let s = SCStream(filter: filter, configuration: config, delegate: self)
             try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
@@ -79,7 +78,14 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
 
     func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
         Task { @MainActor in
-            if let current = self.stream { try? await current.updateContentFilter(filter) } else { await self.begin(filter) }
+            // iOS cannot change the filter of a running stream, so a new choice starts a new one.
+            if let current = self.stream {
+                self.stream = nil
+                self.pipeline?.finish()
+                self.pipeline = nil
+                try? await current.stopCapture()
+            }
+            await self.begin(filter)
         }
     }
 
@@ -99,7 +105,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         Task { @MainActor in
-            guard self.stream != nil else { return }
+            guard self.stream === stream else { return }
             self.finish(error: error.localizedDescription)
         }
     }
