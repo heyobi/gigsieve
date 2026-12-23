@@ -1,13 +1,16 @@
 import CoreMedia
 import Foundation
-import ScreenCaptureKit
 import UIKit
+#if !targetEnvironment(simulator)
+import ScreenCaptureKit
+#endif
 
 enum WatchState {
     case running
     case stopped(error: String?)
 }
 
+#if !targetEnvironment(simulator)
 /// iOS 27 path: the app captures the screen itself after the driver agrees in the system picker.
 /// Runs in the app process (background mode `screen-capture`), so there is no 50 MB extension limit.
 @available(iOS 27.0, *)
@@ -101,3 +104,13 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         }
     }
 }
+#else
+/// The simulator SDK has no ScreenCaptureKit; the demo cards cover the rest of the pipeline there.
+@available(iOS 27.0, *)
+final class ScreenWatcher {
+    private let onState: (WatchState) -> Void
+    init(onState: @escaping (WatchState) -> Void) { self.onState = onState }
+    func start() { onState(.stopped(error: "Screen watching needs a real iPhone.")) }
+    func stop() { onState(.stopped(error: nil)) }
+}
+#endif
