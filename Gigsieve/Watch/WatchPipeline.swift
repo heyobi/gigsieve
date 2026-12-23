@@ -135,7 +135,7 @@ final class WatchPipeline {
 
     // MARK: frames
 
-    /// Both watchers ask for 420f/420v frames: plane 0 is luma. BGRA is a fallback.
+    /// Usually 420f/420v frames, where plane 0 is luma. BGRA is a fallback.
     static func signature(_ pb: CVPixelBuffer) -> FrameSignature? {
         CVPixelBufferLockBaseAddress(pb, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }

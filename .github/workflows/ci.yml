@@ -41,19 +41,16 @@ jobs:
           set -o pipefail
           xcodebuild build -project Gigsieve.xcodeproj -scheme Gigsieve -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO | tail -n 40
+      - name: Screenshots of the demo tour
+        run: bash scripts/sim-shots.sh "iPhone 17 Pro" shots/iphone
       - name: Build for iPhone, unsigned (ScreenCaptureKit is missing from the simulator SDK)
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild build -project Gigsieve.xcodeproj -scheme Gigsieve -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO | tail -n 60
-      - name: ScreenCaptureKit headers, if a build failed
-        if: failure()
-        run: |
-          D="$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/ScreenCaptureKit.framework"
-          ls -R "$D" | head -40; cat "$D"/Headers/SCContentSharingPicker.h || true
-      - name: Screenshots of the demo tour
-        run: bash scripts/sim-shots.sh "iPhone 17 Pro" shots/iphone
+            -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO > device.log 2>&1 \
+            || { grep -E 'error:' device.log | sort -u; tail -n 20 device.log; exit 1; }
+          tail -n 3 device.log
       - if: always()
         uses: actions/upload-artifact@v4
         with:

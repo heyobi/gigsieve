@@ -60,8 +60,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         let native = UIScreen.main.nativeBounds.size
         config.width = Int(native.width / 2)
         config.height = Int(native.height / 2)
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 2)
-        config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        // iOS has no frame rate or pixel format setting: WatchPipeline skips frames and reads either format.
         do {
             let s = SCStream(filter: filter, configuration: config, delegate: self)
             try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
