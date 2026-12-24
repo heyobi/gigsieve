@@ -30,6 +30,20 @@ final class BlockReaderTests: XCTestCase {
                                           "Harborside (HXT2) - Parcels", "Schedule"]).isEmpty)
     }
 
+    func testScheduledBlocksAndOurOwnScreenAreIgnored() {
+        XCTAssertTrue(BlockReader.blocks(["Harborside (HXT2) - Parcels", "Friday, 1/8", "15:45 - 19:15 • (3 hr 30 min)", "$110.00",
+                                          "Amazon's contribution is $110.00 for delivering this", "Forfeit block"]).isEmpty)
+        // Seen on a real phone: our own card was read back and grew by the travel time.
+        XCTAssertTrue(OfferParser.isOwnScreen(["gigsieve", "$110.00", "take", "$30", "an hour, before gas", "230 min"]))
+        XCTAssertFalse(OfferParser.isOwnScreen(["harborside (hxt2) - parcels", "15:45 - 19:15", "$110.00"]))
+        XCTAssertTrue(BlockReader.isDetails(["Harborside (HXT2)", "13:45 - 14:45", "$28.00 + tips", "Decline", "Schedule"]))
+        XCTAssertFalse(BlockReader.isDetails(["Harborside (HXT2)", "13:45 - 14:45", "$28.00", "Schedule"]))
+        #if canImport(Vision)
+        XCTAssertTrue(TextReader.isStatusArea(0.09))
+        XCTAssertFalse(TextReader.isStatusArea(0.146))
+        #endif
+    }
+
     func testPayAtTheEndOfEachRow() {
         let b = BlockReader.blocks(["Offers", "Tomorrow", "North Depot (NDX1)", "3:15 PM - 6:45 PM", "3 hr 30 min", "$84.00",
                                     "Harbor Depot (HDX2)", "11:00 AM - 2:00 PM", "3 hr", "12.4 mi", "$54.00"])

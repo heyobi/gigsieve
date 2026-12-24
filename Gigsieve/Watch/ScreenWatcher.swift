@@ -24,9 +24,15 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         self.onState = onState
         super.init()
         SCContentSharingPicker.shared.add(self)
+        let c = NotificationCenter.default
+        c.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        c.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
     deinit { SCContentSharingPicker.shared.remove(self) }
+
+    @objc private func left() { pipeline?.setOwnScreen(false) }
+    @objc private func cameBack() { pipeline?.setOwnScreen(true) }
 
     @MainActor
     func start() {
@@ -68,7 +74,9 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         do {
             let s = SCStream(filter: filter, configuration: config, delegate: self)
             try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
-            pipeline = WatchPipeline(source: .inApp, fast: false)
+            let p = WatchPipeline(source: .inApp, fast: false)
+            p.setOwnScreen(UIApplication.shared.applicationState != .background)
+            pipeline = p
             stream = s
             try await s.startCapture()
             onState(.running)

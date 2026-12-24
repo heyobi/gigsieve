@@ -17,6 +17,7 @@ final class WatchPipeline {
     private let lock = NSLock()
     private var busy = false
     private var paused = false
+    private var ownScreen = false
     /// Text reads in a row without an offer: a moving map would otherwise keep the reader busy all shift.
     private var misses = 0
     private var readingBlocks = false
@@ -51,6 +52,14 @@ final class WatchPipeline {
         lock.unlock()
     }
 
+    /// True while Gigsieve itself is in front: there is nothing to read but our own cards.
+    func setOwnScreen(_ own: Bool) {
+        lock.lock()
+        ownScreen = own
+        if !own { gate = ChangeGate(minInterval: baseInterval, threshold: 0.02); misses = 0 }
+        lock.unlock()
+    }
+
     /// An offer stays up for many seconds, so looking a little less often on a busy screen costs nothing but saves battery.
     private var interval: TimeInterval {
         let p = ProcessInfo.processInfo
@@ -63,7 +72,7 @@ final class WatchPipeline {
     /// Call from the capture callback. Cheap when nothing changed: one 64×128 luma thumbnail.
     func process(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, now: Date = Date()) {
         lock.lock()
-        guard !paused, !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
+        guard !paused, !ownScreen, !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
         stats.framesLooked += 1
         guard let sig = Self.signature(pixels), let band = gate.check(sig, at: now) else {
             lock.unlock(); writeStats(); return
@@ -76,6 +85,11 @@ final class WatchPipeline {
             autoreleasepool {
                 let t0 = Date()
                 var lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
+                // The broadcast extension cannot know which app is in front, but it can recognise our pages.
+                if OfferParser.isOwnScreen(lines.map { $0.lowercased() }) {
+                    self.lock.lock(); self.busy = false; self.lock.unlock()
+                    return
+                }
                 if self.handleBlocks(&lines, pixels, orientation, band: band, now: now, started: t0) { return }
                 // A history page: read all of it, not only the part that moved.
                 if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {

@@ -56,7 +56,7 @@ struct VerdictCard: View {
                 }
                 HStack(spacing: 10) {
                     if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: k > last.offer.pay ? "Worth $%.2f" : "Keep $%.2f", k)) }
-                    Chip(icon: "clock", text: String(format: "%.0f min", v.realMinutes ?? last.offer.engagedMinutes))
+                    Chip(icon: "clock", text: time(last.offer, v))
                     if let mi = last.offer.miles { Chip(icon: "road.lanes", text: String(format: "%.1f mi", mi)) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -86,6 +86,13 @@ struct VerdictCard: View {
         .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
         .animation(.snappy, value: v)
         .accessibilityElement(children: .combine)
+    }
+
+    /// A block's own length; for single orders the time we expect it to really take.
+    private func time(_ o: Offer, _ v: Verdict) -> String {
+        guard o.platform == .amazonFlex else { return String(format: "%.0f min", v.realMinutes ?? o.engagedMinutes) }
+        let h = o.engagedMinutes / 60
+        return h < 1 ? String(format: "%.0f min", o.engagedMinutes) : "\(h.formatted(.number.precision(.fractionLength(0...2)))) h"
     }
 }
 

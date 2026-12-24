@@ -47,9 +47,12 @@ public enum TextReader {
             guard let text = o.topCandidates(1).first?.string else { return nil }
             // Boxes are relative to the region that was read; turn them back into the whole screen.
             let fromTop = 1 - (lo + o.boundingBox.midY * (hi - lo))
-            return isEarningsBadge(text, fromTop: fromTop) ? nil : text
+            return isStatusArea(fromTop) || isEarningsBadge(text, fromTop: fromTop) ? nil : text
         }
     }
+
+    /// Status bar and Dynamic Island: our own verdict opens there and must not be read back as part of the page.
+    static func isStatusArea(_ fromTop: Double) -> Bool { fromTop < 0.12 }
 
     /// Driver apps show today's earnings as a big amount at the very top of the map. It is never the offer.
     static func isEarningsBadge(_ text: String, fromTop: Double) -> Bool {

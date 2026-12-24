@@ -63,6 +63,13 @@ final class AppModel: ObservableObject {
         voice = d.string(forKey: "voice").flatMap(VoiceLanguage.init)
         speak = d.object(forKey: "speak") as? Bool ?? true
         ledger = LedgerStore.load() ?? Ledger()
+        if !d.bool(forKey: "cleaned7") {
+            // Builds up to 6 also recorded our own screen and other pages as offers. Trips stay; the old file is kept.
+            LedgerStore.backup()
+            ledger = Ledger(events: ledger.events.filter { if case .offerSeen = $0 { return false } else { return true } })
+            LedgerStore.save(ledger)
+            d.set(true, forKey: "cleaned7")
+        }
         bridge = WatcherBridge(onOffer: { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } },
                                onTrips: { [weak self] in Task { @MainActor in self?.importTrips() } })
         writeSnapshot()
@@ -308,6 +315,9 @@ enum LedgerStore {
         guard let data = try? Data(contentsOf: url),
               let events = try? JSONDecoder().decode([LedgerEvent].self, from: data) else { return nil }
         return Ledger(events: events)
+    }
+    static func backup() {
+        try? FileManager.default.copyItem(at: url, to: Shared.container.appendingPathComponent("ledger-before-build-7.json"))
     }
     static func save(_ l: Ledger) {
         try? JSONEncoder().encode(l.events).write(to: url, options: .atomic)

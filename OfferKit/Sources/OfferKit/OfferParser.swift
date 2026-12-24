@@ -104,6 +104,12 @@ public struct OfferParser: Sendable {
         return lower.contains("duration") && lower.contains("distance")
     }
 
+    /// Gigsieve's own pages show pay and minutes too.
+    public static func isOwnScreen(_ lower: [String]) -> Bool {
+        let marks = ["gigsieve", "close the eye", "open the eye", "after car costs", "an hour, before gas", "learned from you"]
+        return lower.contains { l in marks.contains { l.contains($0) } }
+    }
+
     static func isButton(_ l: String) -> Bool {
         buttons.contains(l.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
     }
