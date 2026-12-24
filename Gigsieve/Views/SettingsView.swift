@@ -16,7 +16,9 @@ struct SettingsView: View {
                         goal(.custom, "My own limits", "Set in Advanced", "slider.horizontal.3")
                     }
                 } header: { Text("How picky should I be?") } footer: {
-                    Text(model.plan == .pro
+                    Text(model.activePlatform == .amazonFlex
+                         ? "Dollars per hour, counting the way to the station, before gas. Only blocks above this make a sound."
+                         : model.plan == .pro
                          ? "Dollars per hour after car costs. Pro raises or lowers this with the time of day and your week."
                          : "Dollars per hour after car costs. Time and miles both count.")
                 }
@@ -88,6 +90,9 @@ struct AdvancedView: View {
                 }
                 Stepper(value: $model.profile.costPerMile, in: 0.05...0.8, step: 0.01) {
                     LabeledContent("Fuel + wear per mile", value: String(format: "$%.2f", model.profile.costPerMile))
+                }
+                Stepper(value: Binding(get: { model.profile.stationMinutes }, set: { model.profile.blockTravelMinutes = $0 }), in: 0...60, step: 5) {
+                    LabeledContent("Way to an Amazon station", value: String(format: "%.0f min", model.profile.stationMinutes))
                 }
             } header: { Text("You and your car") } footer: {
                 Text("Pro replaces the shopping time with what it learns from your finished trips.")

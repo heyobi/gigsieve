@@ -1,0 +1,81 @@
+import XCTest
+@testable import OfferKit
+
+/// Invented stations and amounts; `testListWithNameAboveTimeAndPay` follows the real page's order of lines.
+final class BlockReaderTests: XCTestCase {
+    func testListWithNameAboveTimeAndPay() {
+        let page = ["13:05", "Offers", "Instant offer map", "You're offline", "Filter", "0 of 2 offers", "Orders (Any)", "Stations (3)",
+                    "Show other offers", "Friday, 1/8", "Northtown CA (NXT1) - Same-Day", "13:45 - 14:45", "$28.00", "1 hr", "+ tips",
+                    "Harborside (HXT2) - Quick", "14:30 - 15:00", "$16.50", "30 min", "+ tips", "Refresh"]
+        let b = BlockReader.blocks(page)
+        XCTAssertEqual(b.map(\.pay), [28, 16.5])
+        XCTAssertEqual(b.map(\.minutes), [60, 30])
+        XCTAssertEqual(b.map(\.place), ["Northtown CA (NXT1) - Same-Day", "Harborside (HXT2) - Quick"])
+        // The second window could not be read: better no block than the first one's hour.
+        XCTAssertEqual(BlockReader.blocks(page.filter { $0 != "14:30 - 15:00" }).map(\.pay), [28])
+    }
+
+    func testDetailsPageAndOwnSchedule() throws {
+        let details = ["Offer details", "Northtown CA (NXT1) - Same-Day", "100 Example Street, Northtown, CA, US, 90000", "Friday, 1/8",
+                       "13:45 - 14:45 • (1 hr)", "$28.00 + tips", "Amazon's contribution is $28.00 for delivering", "this block.",
+                       "For tip-eligible orders, customers have 24 hours to", "Decline", "Schedule"]
+        let b = BlockReader.blocks(details)
+        XCTAssertEqual(b, [Block(pay: 28, minutes: 60, window: "13:45 - 14:45", place: "Northtown CA (NXT1) - Same-Day")])
+        XCTAssertTrue(BlockReader.isDetails(details))
+        var w = BlockWatcher()
+        XCTAssertTrue(w.opened(b[0], at: Date()))
+        XCTAssertFalse(w.opened(b[0], at: Date()), "one answer per block")
+        // A block already on the driver's schedule is not an offer.
+        XCTAssertTrue(BlockReader.blocks(["TODAY", "Start", "Pay", "15:45", "$110.00", "End by", "19:15", "Station location",
+                                          "Harborside (HXT2) - Parcels", "Schedule"]).isEmpty)
+    }
+
+    func testPayAtTheEndOfEachRow() {
+        let b = BlockReader.blocks(["Offers", "Tomorrow", "North Depot (NDX1)", "3:15 PM - 6:45 PM", "3 hr 30 min", "$84.00",
+                                    "Harbor Depot (HDX2)", "11:00 AM - 2:00 PM", "3 hr", "12.4 mi", "$54.00"])
+        XCTAssertEqual(b.map(\.pay), [84, 54])
+        XCTAssertEqual(b.map(\.minutes), [210, 180])
+        XCTAssertEqual(b[1].miles, 12.4)
+        XCTAssertEqual(b[1].place, "Harbor Depot (HDX2)")
+    }
+
+    func testPayAtTheStartOfEachRowAndTipRanges() {
+        let b = BlockReader.blocks(["$60 - $85", "North Market", "2 hr", "$97.50", "Harbor Depot", "3 hr 15 min"])
+        XCTAssertEqual(b.map(\.pay), [60, 97.5], "the lower end of a range counts")
+        XCTAssertEqual(b.map(\.minutes), [120, 195])
+    }
+
+    func testWindows() {
+        XCTAssertEqual(BlockReader.windowMinutes("10:30 PM - 1:30 AM"), 180)
+        XCTAssertEqual(BlockReader.windowMinutes("11:00 - 2:30 PM"), 210)
+        XCTAssertEqual(BlockReader.windowMinutes("15:15 – 18:45"), 210)
+        XCTAssertNil(BlockReader.windowMinutes("12:35"))
+    }
+
+    func testOnlyNewGoodBlocksMakeASoundWhileRefreshing() {
+        var w = BlockWatcher()
+        let p = DriverProfile()
+        let now = Date()
+        let good = Block(pay: 105, minutes: 210, window: "a"), ok = Block(pay: 72, minutes: 210, window: "b")
+        XCTAssertEqual(w.best([ok, good], profile: p, at: now), good)
+        XCTAssertNil(w.best([ok, good], profile: p, at: now.addingTimeInterval(2)))
+        let better = Block(pay: 120, minutes: 180, window: "c")
+        XCTAssertEqual(w.best([good, better], profile: p, at: now.addingTimeInterval(4)), better)
+        XCTAssertTrue(BlockReader.blocks(["No offers available", "Refresh"]).isEmpty)
+    }
+
+    func testBlockVerdictAndHandOver() throws {
+        let b = Block(pay: 105, minutes: 210, window: "3:15 PM - 6:45 PM", place: "North Depot", miles: 9)
+        XCTAssertEqual(BlockReader.blocks(b.lines), [b])
+        let p = DriverProfile()
+        let v = ValueModel().decide(b.offer(at: Date()), profile: p, context: MarketContext(opportunityPerHour: 60))
+        XCTAssertEqual(v.kind, .take)
+        XCTAssertEqual(v.netPerHour, 105 / (230.0 / 60), accuracy: 0.001)
+        // The same rate per block hour is worth less when the block is short: the way there is the same.
+        let short = ValueModel().decide(Block(pay: 15, minutes: 30).offer(at: Date()), profile: p, context: nil)
+        XCTAssertEqual(short.netPerHour, 18, accuracy: 0.001)
+        XCTAssertNotEqual(short.kind, .take)
+        XCTAssertLessThan(short.netPerHour, v.netPerHour)
+        XCTAssertNil(v.prop22Floor)
+    }
+}

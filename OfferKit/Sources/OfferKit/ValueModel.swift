@@ -25,6 +25,9 @@ public struct DriverProfile: Codable, Sendable {
     public var goal: Goal?
     /// The driver's own estimate of how much longer shopping takes them (1.4 = 40%). Learned trips replace it.
     public var shopPace: Double?
+    /// Minutes to reach the station before a block starts paying (nil: 20).
+    public var blockTravelMinutes: Double?
+    public var stationMinutes: Double { blockTravelMinutes ?? 20 }
     /// Empty return miles as a share of trip miles (driving back to a busy area).
     public var returnShare: Double
     /// Free rules (also used as the cold-start fallback for Pro).
@@ -117,6 +120,7 @@ public struct ValueModel: Sendable {
 
     /// The one entry point. Without `context` it is the free verdict.
     public func decide(_ o: Offer, profile p: DriverProfile, context: MarketContext?, pace: Double = 1) -> Verdict {
+        if o.platform == .amazonFlex { return blockVerdict(o, profile: p) }
         if p.goal == .custom {
             let own = rulesVerdict(o, profile: p)
             // Limits the driver set by hand always hold, in Pro too.
@@ -124,6 +128,25 @@ public struct ValueModel: Sendable {
         }
         guard let context else { return goalVerdict(o, profile: p, pace: pace) }
         return verdict(o, profile: p, context: context)
+    }
+
+    /// Dollars per hour a block must pay, with the way to the station counted as time.
+    public static func blockBar(_ p: DriverProfile) -> Double {
+        p.goal == .custom ? p.rules.minPerHour : (p.goal ?? .balanced).perHour
+    }
+
+    public static func blockPerHour(pay: Double, minutes: Double, profile p: DriverProfile) -> Double {
+        pay / max((minutes + p.stationMinutes) / 60, 0.25)
+    }
+
+    private func blockVerdict(_ o: Offer, profile p: DriverProfile) -> Verdict {
+        let perHour = Self.blockPerHour(pay: o.pay, minutes: o.engagedMinutes, profile: p), bar = Self.blockBar(p)
+        let h = Int(o.engagedMinutes) / 60, m = Int(o.engagedMinutes) % 60
+        let length = [h > 0 ? "\(h) hour\(h == 1 ? "" : "s")" : nil, m > 0 ? "\(m) minutes" : nil].compactMap { $0 }.joined(separator: " ")
+        return Verdict(kind: perHour >= bar ? .take : (perHour < bar * 0.9 ? .skip : .close), value: perHour / bar - 1,
+                       netPerHour: perHour, payPerMile: nil,
+                       reasons: [length + " block", String(format: "Counts %.0f minutes to get there. Gas and extra tips not included", p.stationMinutes)],
+                       usedModel: false, realMinutes: o.engagedMinutes + p.stationMinutes)
     }
 
     /// Time and miles in one number: dollars per real hour after car costs, against the chosen goal.

@@ -52,7 +52,7 @@ struct VerdictCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(String(format: "$%.0f", v.netPerHour))
                         .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text("an hour, after car costs").font(.subheadline).opacity(0.85)
+                    Text(last.offer.platform == .amazonFlex ? "an hour, before gas" : "an hour, after car costs").font(.subheadline).opacity(0.85)
                 }
                 HStack(spacing: 10) {
                     if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: "Keep $%.2f", k)) }
@@ -72,7 +72,8 @@ struct VerdictCard: View {
                     .contentTransition(.symbolEffect(.replace))
                 Text(model.eyeOpen ? "Watching for offers" : "Know before you accept")
                     .font(.system(.title, design: .rounded, weight: .bold))
-                Text(model.eyeOpen ? "Go to your delivery app. You will hear the answer when an offer comes in."
+                Text(model.eyeOpen ? (model.activePlatform == .amazonFlex ? "Keep refreshing as usual. You will hear it when a good block shows up."
+                                      : "Go to your delivery app. You will hear the answer when an offer comes in.")
                      : "Gigsieve reads each offer and tells you what it is really worth per hour, after your car costs.")
                     .font(.subheadline).opacity(0.9)
             }
@@ -121,7 +122,7 @@ struct WatchCard: View {
                     .contentTransition(.symbolEffect(.replace))
                 Spacer()
                 Picker("App", selection: $model.activePlatform) {
-                    ForEach([Platform.uberEats, .doorDash, .instacart, .grubhub], id: \.self) { Text($0.displayName).tag($0) }
+                    ForEach([Platform.uberEats, .doorDash, .instacart, .grubhub, .amazonFlex], id: \.self) { Text($0.displayName).tag($0) }
                 }
                 .pickerStyle(.menu)
             }
@@ -242,7 +243,7 @@ struct LearnedCard: View {
             if model.plan == .pro {
                 row("cart", "Shopping orders", model.ledger.pace(shop: true).map { time($0) } ?? "learns after 3 trips")
                 row("car", "Other deliveries", model.ledger.pace(shop: false).map { time($0) } ?? "learns after 3 trips")
-                if model.profile.prop22 {
+                if model.profile.prop22, model.activePlatform != .amazonFlex {
                     row("shield.lefthalf.filled", "Prop 22 week", week(group))
                 }
                 Text("Open your finished trips in the delivery app while the eye is open. Everything stays on this phone.")

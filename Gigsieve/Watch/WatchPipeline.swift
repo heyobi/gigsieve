@@ -19,9 +19,11 @@ final class WatchPipeline {
     private var paused = false
     /// Text reads in a row without an offer: a moving map would otherwise keep the reader busy all shift.
     private var misses = 0
+    private var readingBlocks = false
     private let baseInterval: TimeInterval
     private var repeats = RepeatFilter()
     private var trips = TripReader()
+    private var blocks = BlockWatcher()
     private var stats: Shared.WatcherStats
     private var lastStatsWrite = Date.distantPast
     private let speaker = Speaker()
@@ -52,6 +54,8 @@ final class WatchPipeline {
     /// An offer stays up for many seconds, so looking a little less often on a busy screen costs nothing but saves battery.
     private var interval: TimeInterval {
         let p = ProcessInfo.processInfo
+        // Good blocks go in seconds, and the driver only has the list open for a while.
+        if readingBlocks { return 0.4 }
         if p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical { return 2.5 }
         return misses >= 10 ? baseInterval * 1.6 : baseInterval
     }
@@ -72,6 +76,7 @@ final class WatchPipeline {
             autoreleasepool {
                 let t0 = Date()
                 var lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
+                if self.handleBlocks(&lines, pixels, orientation, band: band, now: now, started: t0) { return }
                 // A history page: read all of it, not only the part that moved.
                 if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {
                     lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
@@ -111,11 +116,53 @@ final class WatchPipeline {
         }
     }
 
+    /// Amazon Flex shows a list of blocks that changes with every refresh, not one offer card.
+    /// Returns true when that app is selected, whatever was found.
+    private func handleBlocks(_ lines: inout [String], _ pixels: CVPixelBuffer, _ orientation: CGImagePropertyOrientation,
+                              band: ClosedRange<Double>, now: Date, started: Date) -> Bool {
+        let snap = Self.snapshot()
+        let flex = snap?.platform == Platform.amazonFlex.rawValue
+        lock.lock(); readingBlocks = flex; lock.unlock()
+        guard flex, let snap else { return false }
+        // Half a list would pair times and pay wrongly.
+        if band.upperBound - band.lowerBound < 0.99 {
+            lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: fast)) ?? lines
+        }
+        let profile = (try? JSONDecoder().decode(DriverProfile.self, from: snap.profileJSON)) ?? DriverProfile()
+        let found = BlockReader.blocks(lines)
+        let ms = Date().timeIntervalSince(started) * 1000
+        lock.lock()
+        stats.ocrRuns += 1
+        stats.ocrMillisTotal += ms
+        stats.ocrMillisMax = max(stats.ocrMillisMax, ms)
+        let best: Block?
+        if BlockReader.isDetails(lines) {
+            best = found.first.flatMap { blocks.opened($0, at: now) ? $0 : nil }
+        } else {
+            best = blocks.best(found, profile: profile, at: now)
+        }
+        if best != nil { stats.offers += 1 }
+        gate.minInterval = interval
+        busy = false
+        lock.unlock()
+        if let best {
+            speak(best.offer(at: now), now: now)
+            let text = Shared.OfferText(lines: best.lines, at: now)
+            Shared.handOver(text)
+            Shared.appendRecent(Shared.OfferText(lines: lines, at: now))
+        }
+        writeStats(force: best != nil)
+        return true
+    }
+
+    private static func snapshot() -> Shared.ContextSnapshot? {
+        (try? Data(contentsOf: Shared.snapshotURL)).flatMap { try? JSONDecoder().decode(Shared.ContextSnapshot.self, from: $0) }
+    }
+
     // MARK: verdict without the app (the app may be asleep while the driver app is in front)
 
     private func speak(_ offer: Offer, now: Date) {
-        guard let data = try? Data(contentsOf: Shared.snapshotURL),
-              let snap = try? JSONDecoder().decode(Shared.ContextSnapshot.self, from: data), snap.speak else { return }
+        guard let snap = Self.snapshot(), snap.speak else { return }
         var o = offer
         o.platform = Platform(rawValue: snap.platform) ?? .other
         let verdict = Self.verdict(o, snap: snap, now: now)

@@ -184,9 +184,11 @@ final class AppModel: ObservableObject {
     }
 
     func handle(lines: [String], platform: Platform, now: Date = Date(), voice: Bool = true) {
-        guard let parsed = parser.parse(lines: lines, platform: platform, now: now) else { return }
-        let verdict = decide(parsed.offer, now: now)
-        last = (parsed.offer, verdict, lines)
+        let read = platform == .amazonFlex ? BlockReader.blocks(lines).first?.offer(at: now)
+            : parser.parse(lines: lines, platform: platform, now: now)?.offer
+        guard let offer = read else { return }
+        let verdict = decide(offer, now: now)
+        last = (offer, verdict, lines)
         if speak && voice { speaker.say(verdict) }
         Haptics.verdict(verdict.kind)
     }
