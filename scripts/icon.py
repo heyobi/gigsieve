@@ -1,5 +1,5 @@
 # Draws the Gigsieve icon (1024x1024, no alpha) and writes the asset catalog (AppIcon, AccentColor).
-# A sieve seen from the front: coins wait above the mesh, one good coin with a check mark has come through.
+# A sieve full of offers: some are a yes (green check), some are a no (red cross).
 # Original artwork, drawn here. Usage: python scripts/icon.py
 from PIL import Image, ImageDraw
 import json, os
@@ -12,30 +12,40 @@ for y in range(W):
     t = y / W
     d.line([(0, y), (W, y)], fill=(int(24 - 14 * t), int(128 - 56 * t), int(134 - 54 * t)))
 p = lambda v: int(v * W)
-WHITE, GOLD, RIM, GREEN = (245, 250, 249), (250, 196, 72), (214, 152, 38), (31, 158, 92)
+WHITE, GREEN, RED, HOLE = (245, 250, 249), (34, 176, 98), (232, 72, 66), (14, 92, 98)
 
 
-def coin(x, y, r, fill=GOLD, rim=RIM):
-    d.ellipse([p(x - r), p(y - r), p(x + r), p(y + r)], fill=rim)
-    q = r * 0.84
-    d.ellipse([p(x - q), p(y - q), p(x + q), p(y + q)], fill=fill)
+def dot(x, y, r, fill):
+    d.ellipse([p(x - r), p(y - r), p(x + r), p(y + r)], fill=fill)
 
 
-# Coins still in the sieve.
-coin(0.36, 0.265, 0.075); coin(0.53, 0.205, 0.075); coin(0.66, 0.285, 0.075)
+def stroke(pts, w):
+    d.line([(p(x), p(y)) for x, y in pts], fill=WHITE, width=p(w), joint='curve')
+    for x, y in pts:
+        dot(x, y, w / 2, WHITE)
+
+
+def ball(x, y, r, yes):
+    dot(x, y, r + 0.014, WHITE)
+    dot(x, y, r, GREEN if yes else RED)
+    k = r / 0.13
+    if yes:
+        stroke([(x - 0.056 * k, y + 0.004 * k), (x - 0.014 * k, y + 0.046 * k), (x + 0.060 * k, y - 0.042 * k)], 0.030 * k)
+    else:
+        stroke([(x - 0.044 * k, y - 0.044 * k), (x + 0.044 * k, y + 0.044 * k)], 0.030 * k)
+        stroke([(x + 0.044 * k, y - 0.044 * k), (x - 0.044 * k, y + 0.044 * k)], 0.030 * k)
+
+
+# The one in the middle sits behind, a little higher.
+ball(0.500, 0.262, 0.128, False)
+ball(0.302, 0.382, 0.128, True)
+ball(0.698, 0.382, 0.128, True)
 # Bowl: a half disc with a mesh of holes.
-d.pieslice([p(0.20), p(0.05), p(0.80), p(0.65)], 0, 180, fill=WHITE)
-for row, (y, n) in enumerate([(0.425, 6), (0.495, 5), (0.560, 4)]):
+d.pieslice([p(0.17), p(0.19), p(0.83), p(0.85)], 0, 180, fill=WHITE)
+for y, n in [(0.605, 6), (0.683, 5), (0.756, 3)]:
     for i in range(n):
-        x = 0.5 + (i - (n - 1) / 2) * 0.083
-        d.ellipse([p(x - 0.021), p(y - 0.021), p(x + 0.021), p(y + 0.021)], fill=(17, 102, 108))
-d.rounded_rectangle([p(0.13), p(0.325), p(0.87), p(0.385)], radius=p(0.03), fill=WHITE)
-# The offer worth taking.
-coin(0.5, 0.795, 0.12, fill=WHITE, rim=GREEN)
-pts = [(0.447, 0.797), (0.487, 0.836), (0.556, 0.757)]
-d.line([(p(x), p(y)) for x, y in pts], fill=GREEN, width=p(0.030), joint='curve')
-for x, y in pts:
-    d.ellipse([p(x - 0.015), p(y - 0.015), p(x + 0.015), p(y + 0.015)], fill=GREEN)
+        dot(0.5 + (i - (n - 1) / 2) * 0.092, y, 0.023, HOLE)
+d.rounded_rectangle([p(0.10), p(0.490), p(0.90), p(0.558)], radius=p(0.034), fill=WHITE)
 
 cat = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Gigsieve', 'Assets.xcassets')
 info = {"info": {"author": "xcode", "version": 1}}

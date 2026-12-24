@@ -245,8 +245,8 @@ public struct ValueModel: Sendable {
         let v = now - opp - penalty + declineBonus
 
         var reasons: [(Double, String)] = []
-        reasons.append((abs(now - opp), String(format: "You keep $%.2f, waiting is worth about $%.2f", now, opp)))
-        if pA > 0.5 { reasons.append((pA * 3, String(format: "Prop 22 week: about $%.0f plus tips", floorHere))) }
+        reasons.append((abs(now - opp), String(format: "Worth $%.2f to you, waiting about $%.2f", now, opp)))
+        if pA > 0.5 { reasons.append((pA * 3, String(format: "Counts your likely Prop 22 top-up: about $%.0f plus tips", floorHere))) }
         if pA > 0.5, c.tipShareAboveFloor < 0.7, tipShown > 2 { reasons.append((pA * 2.5, "part of this pay may only replace your weekly top-up")) }
         if c.pace > 1.1 { reasons.append((3, Self.paceReason(o, engagedH * 60))) }
         if c.storeWaitMinutes >= 8 { reasons.append((c.storeWaitMinutes / 4, String(format: "store usually adds %.0f min", c.storeWaitMinutes))) }

@@ -55,13 +55,14 @@ struct VerdictCard: View {
                     Text(last.offer.platform == .amazonFlex ? "an hour, before gas" : "an hour, after car costs").font(.subheadline).opacity(0.85)
                 }
                 HStack(spacing: 10) {
-                    if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: "Keep $%.2f", k)) }
+                    if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: k > last.offer.pay ? "Worth $%.2f" : "Keep $%.2f", k)) }
                     Chip(icon: "clock", text: String(format: "%.0f min", v.realMinutes ?? last.offer.engagedMinutes))
                     if let mi = last.offer.miles { Chip(icon: "road.lanes", text: String(format: "%.1f mi", mi)) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(v.reasons.prefix(3), id: \.self) { Text($0) }
-                    if let floor = v.prop22Floor {
+                    // The chips above already say what stays and how long it takes.
+                    ForEach(v.reasons.filter { !$0.hasPrefix("You keep") }.prefix(3), id: \.self) { Text($0) }
+                    if let floor = v.prop22Floor, !v.reasons.contains(where: { $0.contains("Prop 22") }) {
                         Text(String(format: "Prop 22 guarantee: about $%.0f plus tips, if your week ends below it", floor))
                     }
                 }

@@ -69,11 +69,11 @@ struct SettingsView: View {
                 Image(systemName: icon).font(.title3).frame(width: 30).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline).foregroundStyle(Color.primary)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.secondary)
                 }
                 Spacer()
                 if g != .custom {
-                    Text(String(format: "$%.0f+", g.perHour)).font(.headline).monospacedDigit().foregroundStyle(.secondary)
+                    Text(String(format: "$%.0f+", g.perHour)).font(.headline).monospacedDigit().foregroundStyle(Color.secondary)
                 }
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
                     .foregroundStyle(on ? Theme.accent : Color(.tertiaryLabel))
