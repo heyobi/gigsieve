@@ -107,8 +107,9 @@ final class LiveActivityController {
         marks = kinds.map { $0 == .take ? .take : $0 == .skip ? .skip : .close }
         guard !paused else { return }
         guard !marks.isEmpty else {
-            // The list is gone. A verdict on screen stays until its time is up.
-            if state.kind == .waiting { push(.waiting) }
+            // The page is gone, and its answer with it. A block just opened gets its own answer right after this.
+            reset?.cancel()
+            push(.waiting)
             return
         }
         push(.init(kind: .waiting, pay: nil, perHour: nil, reason: text))

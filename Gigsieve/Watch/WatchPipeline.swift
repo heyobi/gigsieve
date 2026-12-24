@@ -30,6 +30,8 @@ final class WatchPipeline {
     private var lastUndatedHint = Date.distantPast
     private var lastHeatHint = Date.distantPast
     private var lastList: (marks: [Verdict.Kind], note: String) = ([], "")
+    private enum FlexPage { case other, list, block }
+    private var lastPage = FlexPage.other
     /// In the app only: the page in front belongs to another delivery app than the one selected.
     var onPlatform: ((Platform) -> Void)?
     /// In the app only: the answers for a list of blocks and a line about it. Empty when the list is gone.
@@ -206,11 +208,15 @@ final class WatchPipeline {
             lock.lock()
             readingBlocks = false
             misses += 1
+            // The page was left, not just a corner of it redrawn: its answer goes too.
+            let left = band.upperBound - band.lowerBound >= 0.6 && lastPage != .other
+            if left { lastPage = .other; lastList = ([], ""); blocks.closed() }
             stats.ocrRuns += 1
             stats.ocrMillisTotal += Date().timeIntervalSince(started) * 1000
             gate.minInterval = interval
             busy = false
             lock.unlock()
+            if left { onList?([], "") }
             writeStats()
             return true
         }
@@ -227,6 +233,8 @@ final class WatchPipeline {
         stats.ocrMillisTotal += ms
         stats.ocrMillisMax = max(stats.ocrMillisMax, ms)
         let best: Block?
+        let page: FlexPage = found.isEmpty ? .other : BlockReader.isDetails(lines) ? .block : .list
+        if page == .other { blocks.closed() }
         if BlockReader.isDetails(lines) {
             best = found.first.flatMap { blocks.opened($0, at: now) ? $0 : nil }
         } else {
@@ -237,8 +245,9 @@ final class WatchPipeline {
         // Silence must not look like a fault: the panel says what is on the list even when nothing is worth a sound.
         let list: (marks: [Verdict.Kind], note: String) = BlockReader.isDetails(lines) ? ([], "")
             : (BlockReader.verdicts(found, profile: profile), BlockReader.summary(found, profile: profile) ?? "")
-        let changed = list != lastList
+        let changed = list != lastList || page != lastPage
         lastList = list
+        lastPage = page
         busy = false
         lock.unlock()
         if changed { onList?(list.marks, list.note) }

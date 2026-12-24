@@ -33,7 +33,7 @@ struct VerdictLiveActivity: Widget {
                     Numbers(state: s)
                 }
                 MarkRow(state: s)
-                Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(s.marks == nil ? 2 : 1).minimumScaleFactor(0.8)
+                Reason(state: s)
                 PanelButtons(state: s)
             }
             .padding()
@@ -41,39 +41,42 @@ struct VerdictLiveActivity: Widget {
             let s = context.isStale ? .stopped : context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(s.word).font(.title2.weight(.heavy)).foregroundStyle(s.color)
+                    Text(s.word).font(.title2.weight(.heavy)).foregroundStyle(s.color).lineLimit(1).minimumScaleFactor(0.6)
                 }
                 DynamicIslandExpandedRegion(.trailing) { Numbers(state: s) }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
                         MarkRow(state: s)
-                        Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(s.marks == nil ? 2 : 1).minimumScaleFactor(0.8)
+                        Reason(state: s)
                         PanelButtons(state: s)
                     }
                 }
             } compactLeading: {
-                Image(systemName: s.symbol).foregroundStyle(s.color)
+                EyeAnswer(state: s)
             } compactTrailing: {
-                CompactAnswer(state: s)
+                Text(s.isVerdict ? s.word : "").font(.caption.weight(.heavy)).foregroundStyle(s.color)
             } minimal: {
-                Image(systemName: s.symbol).foregroundStyle(s.color)
+                Image(systemName: (s.answer ?? s.kind).symbol).foregroundStyle(s.color)
             }
         }
     }
 }
 
-/// The list at a glance, in the order of the screen: a cross to skip, a check to take. The shapes differ, not only the colours.
+/// The list at a glance, in the order of the screen: a cross to skip, a check to take. The shapes differ, not only the
+/// colours. One line high, because iOS cuts off everything beyond the island's 160 points.
 struct MarkRow: View {
     var state: VerdictActivity.ContentState
     var body: some View {
         if let marks = state.marks {
             let shown = Array(marks.prefix(10))
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(shown.indices, id: \.self) { i in
-                    VStack(spacing: 1) {
-                        Image(systemName: shown[i].symbol).font(.title3.weight(.bold)).foregroundStyle(shown[i].color)
-                        Text("\(i + 1)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 1) {
+                        Image(systemName: shown[i].symbol).font(.body.weight(.bold))
+                        // Only what is worth a look needs its number.
+                        if shown.count > 1, shown[i] != .skip { Text("\(i + 1)").font(.caption.weight(.heavy)) }
                     }
+                    .foregroundStyle(shown[i].color)
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -82,30 +85,30 @@ struct MarkRow: View {
     }
 }
 
-/// Small island: up to four marks fit. More become "✓ 3" (the third is good) or "✕ 10" (none of ten is).
-struct CompactAnswer: View {
+/// Small island: the eye with the answer right beside it. iOS hides the other side of the island while the screen is
+/// being watched. Up to three marks fit; more become "✓ 3" (the third is good) or "✕ 10" (none of ten is).
+struct EyeAnswer: View {
     var state: VerdictActivity.ContentState
     var body: some View {
-        if let marks = state.marks {
-            if marks.count <= 4 {
-                HStack(spacing: 1) {
-                    ForEach(marks.indices, id: \.self) { i in Image(systemName: marks[i].symbol).foregroundStyle(marks[i].color) }
+        HStack(spacing: 3) {
+            Image(systemName: state.isOpen ? "eye.fill" : "eye.slash.fill").foregroundStyle(state.isOpen ? .teal : .secondary)
+            if let marks = state.marks, let best = state.answer {
+                if marks.count <= 3 {
+                    HStack(spacing: 1) {
+                        ForEach(marks.indices, id: \.self) { i in Image(systemName: marks[i].symbol).foregroundStyle(marks[i].color) }
+                    }
+                } else {
+                    HStack(spacing: 1) {
+                        Image(systemName: best.symbol)
+                        Text("\(best == .skip ? marks.count : (marks.firstIndex(of: best) ?? 0) + 1)")
+                    }
+                    .foregroundStyle(best.color)
                 }
-                .font(.caption2.weight(.bold))
-            } else if let i = marks.firstIndex(of: .take) {
-                Label("\(i + 1)", systemImage: "checkmark").labelStyle(Tight()).foregroundStyle(.green)
-            } else {
-                Label("\(marks.count)", systemImage: "xmark").labelStyle(Tight()).foregroundStyle(.red)
+            } else if let k = state.answer {
+                Image(systemName: k.symbol).foregroundStyle(k.color)
             }
-        } else {
-            Text(state.isVerdict ? state.word : "").font(.caption.weight(.heavy)).foregroundStyle(state.color)
         }
-    }
-
-    struct Tight: LabelStyle {
-        func makeBody(configuration c: Configuration) -> some View {
-            HStack(spacing: 2) { c.icon; c.title }.font(.caption.weight(.heavy))
-        }
+        .font(.caption.weight(.heavy))
     }
 }
 
@@ -148,6 +151,17 @@ struct EyeButton: View {
     }
 }
 
+/// Why. Left out where the marks already say it: there is no room for both beside the numbers.
+struct Reason: View {
+    var state: VerdictActivity.ContentState
+    var body: some View {
+        if !(state.isVerdict && state.marks != nil) {
+            Text(state.reason).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(state.marks == nil && state.prop22Floor == nil ? 2 : 1).minimumScaleFactor(0.8)
+        }
+    }
+}
+
 struct Numbers: View {
     var state: VerdictActivity.ContentState
     var body: some View {
@@ -162,9 +176,19 @@ struct Numbers: View {
 extension VerdictActivity.ContentState {
     var isOpen: Bool { kind != .paused && kind != .stopped }
     var isVerdict: Bool { [.take, .skip, .close].contains(kind) }
+    /// The answer on show: of one offer, or the best one on a list.
+    var answer: VerdictActivity.ContentState.Kind? {
+        if isVerdict { return kind }
+        guard kind == .waiting, let marks, !marks.isEmpty else { return nil }
+        return marks.contains(.take) ? .take : marks.contains(.close) ? .close : .skip
+    }
     var word: String {
         switch kind {
-        case .waiting: return "Watching"
+        case .waiting:
+            guard let marks, let a = answer else { return "Watching" }
+            if a == .skip { return marks.count > 1 ? "SKIP ALL" : "SKIP" }
+            let place = marks.count > 1 ? " \((marks.firstIndex(of: a) ?? 0) + 1)" : ""
+            return (a == .take ? "TAKE" : "CLOSE") + place
         case .paused: return "Eye closed"
         case .stopped: return "Not watching"
         case .take: return "TAKE"
@@ -172,8 +196,7 @@ extension VerdictActivity.ContentState {
         case .close: return "CLOSE"
         }
     }
-    var symbol: String { kind.symbol }
-    var color: Color { kind.color }
+    var color: Color { (answer ?? kind).color }
 }
 
 extension VerdictActivity.ContentState.Kind {

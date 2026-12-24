@@ -91,7 +91,7 @@ public enum BlockReader {
 
     /// A block the driver already has: nothing left to decide.
     static func isScheduled(_ raw: [String]) -> Bool {
-        raw.contains { let l = $0.lowercased(); return l.contains("forfeit") || l.contains("schedule details") || l.contains("upcoming offers") }
+        raw.contains { let l = $0.lowercased(); return l.contains("forfeit") || l.contains("schedule details") || l.contains("scheduled to deliver") || l == "your schedule" || l.contains("upcoming offers") }
     }
 
     /// Just the times: the details page adds the length to the same line.
@@ -144,6 +144,9 @@ public struct BlockWatcher: Sendable {
         guard let o = open, o.key == b.key else { return true }
         return now.timeIntervalSince(o.at) > 60
     }
+
+    /// The page of the block was left: opening it again asks again.
+    public mutating func closed() { open = nil }
 
     public mutating func best(_ blocks: [Block], profile p: DriverProfile, at now: Date) -> Block? {
         // Back on the list: opening the block again asks again.

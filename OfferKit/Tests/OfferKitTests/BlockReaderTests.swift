@@ -57,6 +57,11 @@ final class BlockReaderTests: XCTestCase {
         XCTAssertNil(w.best([Block(pay: 40, minutes: 180)], profile: DriverProfile(), at: Date()))
         XCTAssertTrue(w.opened(b[0], at: Date()), "opened again from the list")
         // A block already on the driver's schedule is not an offer.
+        let own = ["Your Schedule", "Friday, 12/4", "Northtown (NXT1)-", "Scheduled to deliver", "Parcels", "07:00 - 10:00", "$78", "3 hr",
+                   "Harborside (HXT2)", "Scheduled to deliver", "- Parcels", "16:00 - 19:30", "$119.50", "3 hr 30 min"]
+        XCTAssertTrue(BlockReader.blocks(own).isEmpty)
+        XCTAssertTrue(BlockReader.blocks(Array(own.dropFirst())).isEmpty, "our panel covers the title")
+        XCTAssertEqual(AppSense.platform(own.map { $0.lowercased() }), .amazonFlex)
         XCTAssertTrue(BlockReader.blocks(["TODAY", "Start", "Pay", "15:45", "$110.00", "End by", "19:15", "Station location",
                                           "Harborside (HXT2) - Parcels", "Schedule"]).isEmpty)
     }

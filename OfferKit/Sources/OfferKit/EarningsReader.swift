@@ -225,7 +225,7 @@ public struct EarningsReader: Sendable {
 public enum AppSense {
     public static func platform(_ lower: [String]) -> Platform? {
         func has(_ words: [String]) -> Bool { lower.contains { l in words.contains { l.contains($0) } } }
-        if EarningsReader.isFlexPage(lower) || has(["instant offer map", "amazon flex", "station location"])
+        if EarningsReader.isFlexPage(lower) || has(["instant offer map", "amazon flex", "station location", "scheduled to deliver"])
             || has(["stations ("]) && lower.contains(where: { $0.range(of: #"\d+ of \d+ offers?"#, options: .regularExpression) != nil }) { return .amazonFlex }
         if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro", "includes expected tip", "opportunities available"]) { return .uberEats }
         if lower.contains(where: OfferParser.isGuaranteedLine) || has(["doordash pay", "dash now", "end dash", "customer dropoff"]) { return .doorDash }
