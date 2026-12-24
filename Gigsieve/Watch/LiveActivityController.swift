@@ -6,6 +6,7 @@ import OfferKit
 @MainActor
 final class LiveActivityController {
     private var activity: Activity<VerdictActivity>?
+    private var reset: Task<Void, Never>?
 
     func start(platform: String) {
         guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -24,11 +25,26 @@ final class LiveActivityController {
         let state = VerdictActivity.ContentState(kind: kind, pay: offer.pay, perHour: verdict.netPerHour,
                                                  reason: verdict.reasons.first ?? "",
                                                  prop22Floor: verdict.prop22Floor)
-        // An offer is only on screen for about a minute.
-        Task { await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(60))) }
+        let title: LocalizedStringResource
+        switch verdict.kind {
+        case .take: title = "New offer: TAKE"
+        case .skip: title = "New offer: SKIP"
+        case .close: title = "New offer: CLOSE CALL"
+        }
+        // The alert opens the Dynamic Island and plays a sound, so two SKIPs in a row still look like two offers.
+        let alert = AlertConfiguration(title: title, body: "\(verdict.reasons.first ?? "")", sound: .default)
+        reset?.cancel()
+        reset = Task {
+            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(60)), alertConfiguration: alert)
+            // An offer is only on screen for about a minute: then go back to waiting, so an old verdict never lingers.
+            try? await Task.sleep(for: .seconds(60))
+            guard !Task.isCancelled else { return }
+            await activity.update(.init(state: .waiting, staleDate: nil))
+        }
     }
 
     func end() {
+        reset?.cancel()
         let a = activity
         activity = nil
         Task { await a?.end(nil, dismissalPolicy: .immediate) }

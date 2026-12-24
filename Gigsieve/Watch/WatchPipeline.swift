@@ -16,7 +16,7 @@ final class WatchPipeline {
     private let queue = DispatchQueue(label: "gigsieve.watch.ocr", qos: .userInitiated)
     private let lock = NSLock()
     private var busy = false
-    private var lastOfferKey = ""
+    private var repeats = RepeatFilter()
     private var stats: Shared.WatcherStats
     private var lastStatsWrite = Date.distantPast
     private let speaker = Speaker()
@@ -58,8 +58,7 @@ final class WatchPipeline {
                 self.stats.ocrMillisTotal += ms
                 self.stats.ocrMillisMax = max(self.stats.ocrMillisMax, ms)
                 if let parsed = self.parser.parse(lines: lines, platform: .other, now: now), parsed.confidence >= 0.6,
-                   parsed.offer.dedupeKey != self.lastOfferKey {
-                    self.lastOfferKey = parsed.offer.dedupeKey
+                   self.repeats.isNew(parsed.offer, at: now) {
                     self.stats.offers += 1
                     announce = parsed.offer
                 }
