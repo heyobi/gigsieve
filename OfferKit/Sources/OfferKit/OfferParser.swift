@@ -89,7 +89,7 @@ public struct OfferParser: Sendable {
     }
 
     /// A finished trip in the driver app's history also shows pay, time and miles, but it is not an offer.
-    static func isPastTrip(_ lower: [String]) -> Bool {
+    public static func isPastTrip(_ lower: [String]) -> Bool {
         let phrases = ["trip details", "trip earnings", "point earned", "points earned", "you were expected to earn"]
         if lower.contains(where: { l in phrases.contains(where: { l.contains($0) }) }) { return true }
         // A full calendar date ("Dec 3, 2026"): offers only ever show a time.

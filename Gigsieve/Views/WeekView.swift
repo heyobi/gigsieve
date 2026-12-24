@@ -19,7 +19,7 @@ struct WeekView: View {
                     }
                 } else if model.ledger.deliveries.isEmpty {
                     Section {
-                        Text("No deliveries recorded yet. Importing your earnings is not built yet, so this screen stays empty. You can tell Pro where your week stands in Rules.")
+                        Text("No trips yet. Start watching, open your finished trips in the driver app one by one and scroll down to the tip. Gigsieve reads them on this phone and works out your week.")
                             .foregroundStyle(.secondary)
                         Button("Show sample data") { model.showSample() }
                     }
@@ -46,8 +46,9 @@ struct PlatformWeek: View {
         let week = model.ledger.weekTotals(group: group, weekOf: Date())
         let f = model.regime(for: group)
         let regimeA = f.probabilityRegimeA >= 0.5
+        let missing = model.tripsMissingTip(group)
         Section {
-            HStack {
+            if model.hasForecast(group) { HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(regimeA ? "Below the floor" : "Above the floor")
                         .font(.title3.weight(.bold))
@@ -60,14 +61,41 @@ struct PlatformWeek: View {
                 Spacer()
                 Gauge(value: min(1, week.nonTipPay / max(week.floor, 1))) { EmptyView() }
                     .gaugeStyle(.accessoryCircularCapacity).tint(regimeA ? Theme.close : Theme.take)
+            } } else if !missing.isEmpty {
+                Text("Some tips are missing, so the week can't be judged yet. Open those trips and scroll to the tip, or type it here (0 if there was none).")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                ForEach(missing, id: \.completedAt) { TipRow(trip: $0) }
+            } else {
+                Text("No trips read for this platform yet.").foregroundStyle(.secondary)
             }
             LabeledContent("Floor so far", value: week.floor, format: .currency(code: "USD"))
-            LabeledContent("Base + promo so far", value: week.nonTipPay, format: .currency(code: "USD"))
+            if missing.isEmpty { LabeledContent("Base + promo so far", value: week.nonTipPay, format: .currency(code: "USD")) }
             LabeledContent("Tips (not counted)", value: week.tips, format: .currency(code: "USD"))
             LabeledContent("Engaged", value: String(format: "%.1f h · %.0f mi · %d deliveries", week.engagedHours, week.engagedMiles, week.deliveries))
-            if week.gapToFloor > 0 {
+            if missing.isEmpty, week.gapToFloor > 0 {
                 LabeledContent("Expected top-up now", value: week.gapToFloor, format: .currency(code: "USD"))
             }
         } header: { Text(title) }
+    }
+}
+
+/// Lets the driver type a tip that was never on screen.
+struct TipRow: View {
+    @EnvironmentObject var model: AppModel
+    var trip: Delivery
+    @State private var tip: Double?
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(trip.total, format: .currency(code: "USD"))
+                Text(trip.completedAt, format: .dateTime.weekday().hour().minute()).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            TextField("Tip", value: $tip, format: .number).keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing).frame(width: 80)
+            Button("Save") { if let tip { model.setTip(tip, for: trip) } }
+                .buttonStyle(.bordered).disabled(tip.map { $0 < 0 || $0 > trip.total } ?? true)
+        }
     }
 }

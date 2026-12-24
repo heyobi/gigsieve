@@ -46,8 +46,10 @@ final class AppModel: ObservableObject {
         activePlatform = Platform(rawValue: d.string(forKey: "platform") ?? "") ?? .uberEats
         speak = d.object(forKey: "speak") as? Bool ?? true
         ledger = LedgerStore.load() ?? Ledger()
-        bridge = WatcherBridge { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } }
+        bridge = WatcherBridge(onOffer: { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } },
+                               onTrips: { [weak self] in Task { @MainActor in self?.importTrips() } })
         writeSnapshot()
+        importTrips()
     }
 
     // MARK: decisions
@@ -63,12 +65,50 @@ final class AppModel: ObservableObject {
         let perHour = opp.perHour(weekday: cal.component(.weekday, from: now), hour: cal.component(.hour, from: now))
         return MarketContext(opportunityPerHour: perHour,
                              regimeAProbability: regimeAProbability(offer.platform.prop22Group, now: now),
-                             tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store))
+                             tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store),
+                             tipShareAboveFloor: ledger.tipShareAboveFloor(group: offer.platform.prop22Group))
     }
 
     /// Without the driver's own deliveries the week forecast is only a generic guess, so it must not steer verdicts.
     private func regimeAProbability(_ group: String, now: Date = Date()) -> Double {
-        ValueModel.regimeAProbability(profile, forecast: ledger.deliveries.isEmpty ? nil : regime(for: group, now: now).probabilityRegimeA)
+        ValueModel.regimeAProbability(profile, forecast: hasForecast(group, now: now) ? regime(for: group, now: now).probabilityRegimeA : nil)
+    }
+
+    /// The forecast needs own trips with known tips, and none missing this week: an unseen tip looks like base pay.
+    func hasForecast(_ group: String, now: Date = Date()) -> Bool {
+        ledger.deliveries.contains { $0.platform.prop22Group == group && $0.tipUnknown != true }
+            && ledger.weekTotals(group: group, weekOf: now).unknownTips == 0
+    }
+
+    // MARK: finished trips
+
+    private func importTrips() {
+        guard !showingSample else { return }
+        var latest: PastTrip?
+        for t in Shared.loadTrips() {
+            let platform: Platform = t.isUber ? .uberEats : activePlatform
+            if ledger.record(Delivery(platform: platform, trip: t, pickupCity: profile.city)) { latest = t }
+        }
+        guard let t = latest else { return }
+        LedgerStore.save(ledger)
+        writeSnapshot()
+        let pay = t.total.formatted(.currency(code: "USD"))
+        liveActivity.note(t.tip == nil ? "Past trip \(pay) saved. Scroll down to its tip." : "Past trip \(pay) saved with its tip.")
+    }
+
+    /// Trips of this week whose tip was never on screen; the driver can type it.
+    func tripsMissingTip(_ group: String) -> [Delivery] {
+        let start = Ledger.weekStart(Date())
+        return ledger.deliveries.filter { $0.platform.prop22Group == group && $0.tipUnknown == true && $0.completedAt >= start }
+    }
+
+    func setTip(_ tip: Double, for d: Delivery) {
+        guard !showingSample, tip >= 0, tip <= d.total else { return }
+        var n = d
+        n.base = d.total - d.promo - tip
+        n.tip = tip
+        n.tipUnknown = nil
+        if ledger.record(n) { LedgerStore.save(ledger); writeSnapshot() }
     }
 
     func regime(for group: String, now: Date = Date()) -> RegimeForecast.Result {
@@ -154,6 +194,7 @@ final class AppModel: ObservableObject {
     func hideSample() {
         showingSample = false
         ledger = LedgerStore.load() ?? Ledger()
+        importTrips()
         writeSnapshot()
     }
 
@@ -162,10 +203,13 @@ final class AppModel: ObservableObject {
         guard !showingSample else { return }
         let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
         let grid = (0...7).map { wd in (0..<24).map { h in wd == 0 ? 0 : opp.perHour(weekday: wd, hour: h) } }
-        var regimeA: [String: Double] = [:]
-        for g in ["uber", "doorDash", "instacart", "grubhub"] { regimeA[g] = regimeAProbability(g) }
+        var regimeA: [String: Double] = [:], tipShare: [String: Double] = [:]
+        for g in ["uber", "doorDash", "instacart", "grubhub"] {
+            regimeA[g] = regimeAProbability(g)
+            tipShare[g] = ledger.tipShareAboveFloor(group: g)
+        }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
-                                          regimeA: regimeA, speak: speak,
+                                          regimeA: regimeA, tipShare: tipShare, speak: speak,
                                           profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())
         try? JSONEncoder().encode(snap).write(to: Shared.snapshotURL, options: .atomic)
     }

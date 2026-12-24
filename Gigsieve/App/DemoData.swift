@@ -38,7 +38,7 @@ enum DemoData {
     /// Per-hour samples for the regime forecast, from the ledger's own deliveries (hour buckets).
     static func hourSamples(_ l: Ledger, calendar: Calendar = .current) -> [RegimeForecast.HourSample] {
         var buckets: [Date: [Delivery]] = [:]
-        for d in l.deliveries {
+        for d in l.deliveries where d.tipUnknown != true {
             let h = calendar.dateInterval(of: .hour, for: d.completedAt)!.start
             buckets[h, default: []].append(d)
         }

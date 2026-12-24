@@ -49,6 +49,8 @@ public struct Delivery: Codable, Equatable, Sendable {
     public var store: String?
     /// Tip the offer card promised (for tip-honesty calibration), if we saw the offer.
     public var shownTip: Double?
+    /// True when the page did not show the tip: `base` then holds the whole pay and must not count as non-tip pay.
+    public var tipUnknown: Bool?
 
     public init(platform: Platform, completedAt: Date, engagedMinutes: Double, engagedMiles: Double, base: Double,
                 tip: Double, promo: Double = 0, pickupCity: String? = nil, store: String? = nil, shownTip: Double? = nil) {
@@ -58,6 +60,13 @@ public struct Delivery: Codable, Equatable, Sendable {
     }
 
     public var total: Double { base + tip + promo }
+
+    /// A finished trip read from the history page.
+    public init(platform: Platform, trip: PastTrip, pickupCity: String?) {
+        self.init(platform: platform, completedAt: trip.completedAt, engagedMinutes: trip.minutes, engagedMiles: trip.miles,
+                  base: trip.total - (trip.tip ?? 0), tip: trip.tip ?? 0, pickupCity: pickupCity)
+        if trip.tip == nil { tipUnknown = true }
+    }
 }
 
 public struct WeekTotals: Equatable, Sendable {
@@ -69,6 +78,8 @@ public struct WeekTotals: Equatable, Sendable {
     public var floor = 0.0
     public var deliveries = 0
     public var adjustment = 0.0
+    /// Trips whose tip we have not seen: while there are any, `nonTipPay` is too high.
+    public var unknownTips = 0
 
     /// Positive = the week is currently below the floor by this many dollars (Regime A so far).
     public var gapToFloor: Double { floor - nonTipPay }
@@ -87,6 +98,32 @@ public struct Ledger: Sendable {
         let i = events.firstIndex { $0.at > e.at } ?? events.endIndex
         events.insert(e, at: i)
         return true
+    }
+
+    /// Adds a delivery, or replaces the same trip (same platform and minute) when the new reading knows more.
+    @discardableResult
+    public mutating func record(_ d: Delivery) -> Bool {
+        let i = events.firstIndex {
+            guard case .delivered(let o) = $0 else { return false }
+            return o.platform.prop22Group == d.platform.prop22Group && abs(o.completedAt.timeIntervalSince(d.completedAt)) < 60
+        }
+        if let i, case .delivered(let old) = events[i] {
+            if old == d || (d.tipUnknown == true && old.tipUnknown != true) { return false }
+            keys.remove(events[i].key)
+            events.remove(at: i)
+        }
+        return append(.delivered(d))
+    }
+
+    /// Of what trips paid above their own Prop 22 guarantee, how much was really tip (the rest was high base pay).
+    /// 1 until there are enough trips with a known tip.
+    public func tipShareAboveFloor(group: String, table: Prop22Table = .ca2026, minSamples: Int = 5) -> Double {
+        let above = deliveries.filter { $0.platform.prop22Group == group && $0.tipUnknown != true }.compactMap { d -> (Double, Double)? in
+            let extra = d.total - table.floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
+            return extra > 0.5 ? (extra, min(d.tip, extra)) : nil
+        }
+        guard above.count >= minSamples else { return 1 }
+        return above.map { $0.1 }.reduce(0, +) / above.map { $0.0 }.reduce(0, +)
     }
 
     public var deliveries: [Delivery] {
@@ -111,6 +148,7 @@ public struct Ledger: Sendable {
             t.tips += d.tip
             t.floor += table.floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
             t.deliveries += 1
+            if d.tipUnknown == true { t.unknownTips += 1 }
         }
         for case .prop22Adjustment(let g, let w, let a) in events where g == group && w >= start && w < end {
             t.adjustment += a

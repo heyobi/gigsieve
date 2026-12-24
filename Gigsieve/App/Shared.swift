@@ -1,4 +1,5 @@
 import Foundation
+import OfferKit
 
 /// Shared between the app and the screen watcher extension (compiled into both targets).
 enum Shared {
@@ -31,6 +32,8 @@ enum Shared {
         var perHour: [[Double]]
         /// Regime A probability per Prop 22 group.
         var regimeA: [String: Double]
+        /// Real tip share of the pay above the guarantee, per Prop 22 group.
+        var tipShare: [String: Double]?
         var speak: Bool
         var profileJSON: Data
     }
@@ -38,6 +41,21 @@ enum Shared {
     static func handOver(_ text: OfferText) {
         guard let data = try? JSONEncoder().encode(text) else { return }
         try? data.write(to: offerURL, options: .atomic)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(offerNotification as CFString), nil, nil, true)
+    }
+
+    // MARK: finished trips read from the driver app's history page
+
+    static var tripsURL: URL { container.appendingPathComponent("past-trips.json") }
+
+    static func loadTrips() -> [PastTrip] {
+        (try? Data(contentsOf: tripsURL)).flatMap { try? JSONDecoder().decode([PastTrip].self, from: $0) } ?? []
+    }
+
+    /// Hands a trip to the app, which may be asleep: it reads the whole list when it runs, and recording is idempotent.
+    static func handOver(_ trip: PastTrip) {
+        try? JSONEncoder().encode(Array((loadTrips() + [trip]).suffix(300))).write(to: tripsURL, options: .atomic)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(offerNotification as CFString), nil, nil, true)
     }

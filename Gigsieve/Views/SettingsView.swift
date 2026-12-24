@@ -33,7 +33,7 @@ struct SettingsView: View {
                             Text("Below the guarantee").tag(DriverProfile.WeekMode.below)
                             Text("Above the guarantee").tag(DriverProfile.WeekMode.above)
                         }
-                        Text("Used by Pro. Below: the weekly top-up is likely, so time and miles count more than the pay shown. Automatic needs your earnings history and ignores Prop 22 until then.")
+                        Text("Used by Pro. Below: the weekly top-up is likely, so time and miles count more than the pay shown. Automatic works it out from the finished trips Gigsieve has read, and ignores Prop 22 until there are some.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Picker("Pickup city", selection: Binding(get: { model.profile.city ?? "" },

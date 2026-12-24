@@ -17,6 +17,7 @@ final class WatchPipeline {
     private let lock = NSLock()
     private var busy = false
     private var repeats = RepeatFilter()
+    private var trips = TripReader()
     private var stats: Shared.WatcherStats
     private var lastStatsWrite = Date.distantPast
     private let speaker = Speaker()
@@ -50,9 +51,14 @@ final class WatchPipeline {
             guard let self else { return }
             autoreleasepool {
                 let t0 = Date()
-                let lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
+                var lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
+                // A history page: read all of it, not only the part that moved.
+                if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {
+                    lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
+                }
                 let ms = Date().timeIntervalSince(t0) * 1000
                 var announce: Offer?
+                var trip: PastTrip?
                 self.lock.lock()
                 self.stats.ocrRuns += 1
                 self.stats.ocrMillisTotal += ms
@@ -62,8 +68,10 @@ final class WatchPipeline {
                     self.stats.offers += 1
                     announce = parsed.offer
                 }
+                trip = self.trips.feed(lines, at: now)
                 self.busy = false
                 self.lock.unlock()
+                if let trip { Shared.handOver(trip) }
                 if let offer = announce {
                     let text = Shared.OfferText(lines: lines, at: now)
                     Shared.handOver(text)
@@ -94,7 +102,8 @@ final class WatchPipeline {
         let wd = cal.component(.weekday, from: now), h = cal.component(.hour, from: now)
         let perHour = snap.perHour.indices.contains(wd) && snap.perHour[wd].indices.contains(h) ? snap.perHour[wd][h] : 15
         let ctx = MarketContext(opportunityPerHour: perHour,
-                                regimeAProbability: profile.prop22 ? snap.regimeA[o.platform.prop22Group] ?? 0 : 0)
+                                regimeAProbability: profile.prop22 ? snap.regimeA[o.platform.prop22Group] ?? 0 : 0,
+                                tipShareAboveFloor: snap.tipShare?[o.platform.prop22Group] ?? 1)
         return model.verdict(o, profile: profile, context: ctx)
     }
 

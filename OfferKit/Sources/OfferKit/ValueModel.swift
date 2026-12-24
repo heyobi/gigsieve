@@ -50,14 +50,17 @@ public struct MarketContext: Sendable {
     public var storeWaitMinutes: Double
     /// Observed actual-tip / shown-tip ratio for this platform and store (1 = shown tips are honest).
     public var tipRatio: Double
+    /// Of the pay above the Prop 22 guarantee, the share that is really tip (1 = all of it).
+    public var tipShareAboveFloor: Double
     /// Probability this offer ends late (on-time rate risk), and its dollar weight.
     public var lateRisk: Double
     public var lateCost: Double
 
     public init(opportunityPerHour: Double, regimeAProbability: Double = 0, declineCost: Double = 0,
-                storeWaitMinutes: Double = 0, tipRatio: Double = 1, lateRisk: Double = 0, lateCost: Double = 2) {
+                storeWaitMinutes: Double = 0, tipRatio: Double = 1, tipShareAboveFloor: Double = 1, lateRisk: Double = 0, lateCost: Double = 2) {
         self.opportunityPerHour = opportunityPerHour; self.regimeAProbability = regimeAProbability
         self.declineCost = declineCost; self.storeWaitMinutes = storeWaitMinutes; self.tipRatio = tipRatio
+        self.tipShareAboveFloor = tipShareAboveFloor
         self.lateRisk = lateRisk; self.lateCost = lateCost
     }
 }
@@ -148,10 +151,11 @@ public struct ValueModel: Sendable {
         let payCalibrated = o.pay - tipShown + tipExpected
 
         let nowB = payCalibrated - cost
-        // Regime A: the platform tops base pay up to the floor, so time and miles are what earn; base barely matters.
-        let nowA = p.prop22 ? floorHere + tipExpected - cost : nowB
+        // Regime A: the platform tops base pay up to the floor, so time and miles are what earn. A higher base only
+        // replaces part of that top-up, so of the pay above the floor only the tip share is extra money.
+        let nowA = p.prop22 ? floorHere + tipExpected * c.tipShareAboveFloor - cost : nowB
         let pA = p.prop22 ? min(max(c.regimeAProbability, 0), 1) : 0
-        let now = pA * max(nowA, nowB) + (1 - pA) * nowB
+        let now = pA * nowA + (1 - pA) * nowB
 
         let opp = c.opportunityPerHour * totalH
         let penalty = c.lateRisk * c.lateCost
@@ -161,6 +165,7 @@ public struct ValueModel: Sendable {
         var reasons: [(Double, String)] = []
         reasons.append((abs(now - opp), String(format: "nets $%.2f vs $%.2f expected if you wait", now, opp)))
         if pA > 0.5 { reasons.append((pA * 3, String(format: "Prop 22 week: about $%.0f plus tips", floorHere))) }
+        if pA > 0.5, c.tipShareAboveFloor < 0.7, tipShown > 2 { reasons.append((pA * 2.5, "part of this pay may only replace your weekly top-up")) }
         if c.storeWaitMinutes >= 8 { reasons.append((c.storeWaitMinutes / 4, String(format: "store usually adds %.0f min", c.storeWaitMinutes))) }
         if c.tipRatio < 0.8, tipShown > 0 { reasons.append((tipShown - tipExpected, String(format: "tips here often drop (%.0f%% kept)", c.tipRatio * 100))) }
         if c.declineCost > 0.5 { reasons.append((c.declineCost, "acceptance rate is near your tier line")) }

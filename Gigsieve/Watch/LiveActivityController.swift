@@ -43,6 +43,18 @@ final class LiveActivityController {
         }
     }
 
+    /// A short message (no alert), then back to waiting.
+    func note(_ text: String) {
+        guard let activity else { return }
+        reset?.cancel()
+        reset = Task {
+            await activity.update(.init(state: .init(kind: .waiting, pay: nil, perHour: nil, reason: text), staleDate: nil))
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled else { return }
+            await activity.update(.init(state: .waiting, staleDate: nil))
+        }
+    }
+
     func end() {
         reset?.cancel()
         let a = activity
