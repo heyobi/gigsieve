@@ -41,7 +41,7 @@ legal or financial advice.** Your platform's statements are the source of truth.
 | Part | What it is |
 |---|---|
 | [`OfferKit/`](OfferKit) | All logic as a Swift package with tests: parser, value model, Prop 22 table, event ledger, opportunity model, weekly regime forecast, cost gate, frame-change gate, Vision OCR, synthetic card renderer. |
-| [`Gigsieve/`](Gigsieve) | SwiftUI app: Live (verdict, watcher, sample offers), Week, Rules, first-run consent. |
+| [`Gigsieve/`](Gigsieve) | SwiftUI app: Live (verdict, watcher, sample offers), Week, Settings, first-run consent. |
 | [`GigsieveWatcher/`](GigsieveWatcher) | ReplayKit Broadcast Upload Extension. It makes a 64×128 thumbnail about every 0.6 s, runs fast OCR on the band that changed, speaks the verdict, and hands only text to the app. Used on iOS 26. |
 | [`Gigsieve/Watch/`](Gigsieve/Watch) | The shared watch pipeline, the iOS 27 in-app ScreenCaptureKit watcher, and the Live Activity controller. |
 | [`GigsieveWidgets/`](GigsieveWidgets) | Live Activity: the latest verdict in the Dynamic Island and on the Lock Screen. |

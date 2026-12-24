@@ -6,6 +6,7 @@ import OfferKit
 enum DemoData {
     static func ledger(now: Date, calendar: Calendar = .current) -> Ledger {
         var l = Ledger()
+        var n = 0
         var rng = SplitMix64(seed: 7)
         func r(_ lo: Double, _ hi: Double) -> Double { lo + Double(rng.next() % 10_000) / 10_000 * (hi - lo) }
         let weekStart = Ledger.weekStart(now, calendar: calendar)
@@ -25,12 +26,21 @@ enum DemoData {
                 let base = r(2.5, 6.5), tip = rng.next() % 4 == 0 ? 0 : r(1, 7)
                 let store = stores[Int(rng.next() % UInt64(stores.count))]
                 t = t.addingTimeInterval(minutes * 60)
-                l.append(.delivered(Delivery(platform: platform, completedAt: t, engagedMinutes: minutes, engagedMiles: miles,
+                n += 1
+                var d = Delivery(platform: platform, completedAt: t, engagedMinutes: minutes, engagedMiles: miles,
                                              base: base, tip: tip, pickupCity: "Los Angeles", store: store,
-                                             shownTip: store == "Harbor Grill" ? tip * 2.5 + 2 : tip)))
+                                             shownTip: store == "Harbor Grill" ? tip * 2.5 + 2 : tip)
+                d.isShop = n % 5 == 0
+                d.shownMinutes = minutes / (n % 5 == 0 ? 1.35 : 1.05)
+                l.append(.delivered(d))
                 t = t.addingTimeInterval(r(240, 1500))
             }
             l.append(.offline(at: end))
+        }
+        let today: [(Double, Double, Double)] = [(11.75, 22, 6.1), (3.5, 21, 7.8), (14.2, 26, 5.4), (6.1, 34, 8.0), (9.4, 19, 3.2), (4.25, 27, 5.5)]
+        for (i, o) in today.enumerated() {
+            l.append(.offerSeen(Offer(platform: .uberEats, pay: o.0, includesTip: true, minutes: o.1, miles: o.2,
+                                      seenAt: max(calendar.startOfDay(for: now), now.addingTimeInterval(Double(-i) * 60)))))
         }
         return l
     }

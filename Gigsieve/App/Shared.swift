@@ -34,6 +34,8 @@ enum Shared {
         var regimeA: [String: Double]
         /// Real tip share of the pay above the guarantee, per Prop 22 group.
         var tipShare: [String: Double]?
+        /// Real time compared with the card's time, for "shop" and "drive" offers.
+        var pace: [String: Double]?
         var speak: Bool
         var profileJSON: Data
     }
@@ -91,6 +93,8 @@ enum Shared {
 
         var hours: Double { max(updatedAt.timeIntervalSince(startedAt) / 3600, 0) }
         var ocrMillisAverage: Double { ocrRuns == 0 ? 0 : ocrMillisTotal / Double(ocrRuns) }
+        /// Share of the session spent reading text: the part of the battery use that is ours.
+        var readingShare: Double { hours > 0 ? ocrMillisTotal / 1000 / (hours * 3600) : 0 }
         /// Battery points lost per hour; nil until ten minutes have passed.
         var batteryPerHour: Double? {
             guard let a = batteryAtStart, let b = batteryNow, hours > 1.0 / 6 else { return nil }

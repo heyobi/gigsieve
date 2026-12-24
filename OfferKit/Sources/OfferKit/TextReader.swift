@@ -43,7 +43,17 @@ public enum TextReader {
             abs($0.boundingBox.midY - $1.boundingBox.midY) > 0.01 ? $0.boundingBox.midY > $1.boundingBox.midY
                 : $0.boundingBox.minX < $1.boundingBox.minX
         }
-        return obs.compactMap { $0.topCandidates(1).first?.string }
+        return obs.compactMap { o in
+            guard let text = o.topCandidates(1).first?.string else { return nil }
+            // Boxes are relative to the region that was read; turn them back into the whole screen.
+            let fromTop = 1 - (lo + o.boundingBox.midY * (hi - lo))
+            return isEarningsBadge(text, fromTop: fromTop) ? nil : text
+        }
+    }
+
+    /// Driver apps show today's earnings as a big amount at the very top of the map. It is never the offer.
+    static func isEarningsBadge(_ text: String, fromTop: Double) -> Bool {
+        fromTop < 0.14 && OfferParser.isMostlyMoney(text) && !OfferParser.money(in: text).isEmpty
     }
 }
 #endif

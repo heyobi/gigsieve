@@ -44,6 +44,27 @@ final class ParserTests: XCTestCase {
         XCTAssertNil(parser.parse(lines: ["$18.40", "Duration", "Distance", "1 hr 12 min", "14.25 mi"], platform: .uberEats))
     }
 
+    /// Seen on a real phone: the day's earnings at the top of the map were taken for an offer.
+    func testDailyEarningsAreNotAnOffer() throws {
+        let map = try XCTUnwrap(parser.parse(lines: ["$142.60", "Online", "12 min", "3.4 mi", "Acceptance rate"], platform: .uberEats))
+        XCTAssertFalse(map.hasButton, "the watcher only announces cards with their own button")
+        let card = try XCTUnwrap(parser.parse(lines: ["$142.60", "Delivery", "$11.75", "Includes expected tip",
+                                                      "22 min (6.1 mi) total", "Sunny Noodle Bar", "Accept"], platform: .uberEats))
+        XCTAssertTrue(card.hasButton)
+        XCTAssertEqual(card.offer.pay, 11.75)
+        #if canImport(Vision)
+        XCTAssertTrue(TextReader.isEarningsBadge("$142.60", fromTop: 0.09))
+        XCTAssertFalse(TextReader.isEarningsBadge("$11.75", fromTop: 0.5))
+        XCTAssertFalse(TextReader.isEarningsBadge("Online", fromTop: 0.09))
+        #endif
+    }
+
+    func testShopOrdersAreRecognised() throws {
+        let r = try XCTUnwrap(parser.parse(lines: ["Shop & Deliver", "$23.04", "1 hr (8.0 mi) total", "Accept"], platform: .uberEats))
+        XCTAssertEqual(r.offer.isShop, true)
+        XCTAssertEqual(r.offer.minutes, 60)
+    }
+
     func testHoursAndKilometres() {
         XCTAssertEqual(OfferParser.minutes(in: "1 hr 5 min (16.2 mi) total"), 65)
         XCTAssertEqual(OfferParser.minutes(in: "2 h"), 120)

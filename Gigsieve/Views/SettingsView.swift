@@ -1,18 +1,78 @@
 import OfferKit
 import SwiftUI
 
+/// One question for everyone; everything else is behind Advanced.
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Your rules (free)") {
-                    Stepper(value: $model.profile.rules.minPerMile, in: 0.5...4, step: 0.1) {
-                        LabeledContent("Minimum per mile", value: String(format: "$%.2f", model.profile.rules.minPerMile))
+                Section {
+                    goal(.easy, "More orders", "Good when it is slow", "hare")
+                    goal(.balanced, "Balanced", "A fair hour for your time", "scalemass")
+                    goal(.high, "Top pay only", "Fewer orders, better ones", "crown")
+                    if model.profile.goal == .custom {
+                        goal(.custom, "My own limits", "Set in Advanced", "slider.horizontal.3")
                     }
+                } header: { Text("How picky should I be?") } footer: {
+                    Text(model.plan == .pro
+                         ? "Dollars per hour after car costs. Pro raises or lowers this with the time of day and your week."
+                         : "Dollars per hour after car costs. Time and miles both count.")
+                }
+                Section {
+                    Toggle("Say it out loud", isOn: $model.speak)
+                    Toggle("I drive in California (Prop 22)", isOn: $model.profile.prop22)
+                }
+                Section {
+                    NavigationLink("Advanced") { AdvancedView() }
+                    NavigationLink("Battery and diagnostics") { DiagnosticsView() }
+                }
+                Section("Privacy") {
+                    Text("Everything is read and decided on this phone. No screen recording is saved, nothing is sent, and Gigsieve never taps or logs in for you. The text of the last 50 offers and the finished trips you open stay on this phone.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+        }
+    }
+
+    private func goal(_ g: DriverProfile.Goal, _ title: String, _ detail: String, _ icon: String) -> some View {
+        let on = (model.profile.goal ?? .balanced) == g
+        return Button { model.profile.goal = g } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.title3).frame(width: 30).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).foregroundStyle(Color.primary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if g != .custom {
+                    Text(String(format: "$%.0f+", g.perHour)).font(.headline).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
+                    .foregroundStyle(on ? Theme.accent : Color(.tertiaryLabel))
+            }
+            .padding(.vertical, 6)
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct AdvancedView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Use my own limits", isOn: Binding(get: { model.profile.goal == .custom },
+                                                          set: { model.profile.goal = $0 ? .custom : .balanced }))
+                if model.profile.goal == .custom {
                     Stepper(value: $model.profile.rules.minPerHour, in: 10...60, step: 1) {
                         LabeledContent("Minimum per hour", value: String(format: "$%.0f", model.profile.rules.minPerHour))
+                    }
+                    Stepper(value: $model.profile.rules.minPerMile, in: 0.5...4, step: 0.1) {
+                        LabeledContent("Minimum per mile", value: String(format: "$%.2f", model.profile.rules.minPerMile))
                     }
                     Stepper(value: $model.profile.rules.maxMiles, in: 2...40, step: 1) {
                         LabeledContent("Longest trip", value: String(format: "%.0f mi", model.profile.rules.maxMiles))
@@ -21,20 +81,24 @@ struct SettingsView: View {
                         LabeledContent("Minimum pay", value: String(format: "$%.2f", model.profile.rules.minPay))
                     }
                 }
-                Section("Your car and city") {
-                    Stepper(value: $model.profile.costPerMile, in: 0.05...0.8, step: 0.01) {
-                        LabeledContent("Fuel + wear per mile", value: String(format: "$%.2f", model.profile.costPerMile))
-                    }
-                    Toggle("California Prop 22", isOn: $model.profile.prop22)
-                    if model.profile.prop22 {
-                        Picker("My week so far", selection: Binding(get: { model.profile.weekMode ?? .auto },
-                                                                    set: { model.profile.weekMode = $0 })) {
-                            Text("Automatic").tag(DriverProfile.WeekMode.auto)
-                            Text("Below the guarantee").tag(DriverProfile.WeekMode.below)
-                            Text("Above the guarantee").tag(DriverProfile.WeekMode.above)
-                        }
-                        Text("Used by Pro. Below: the weekly top-up is likely, so time and miles count more than the pay shown. Automatic works it out from the finished trips Gigsieve has read, and ignores Prop 22 until there are some.")
-                            .font(.footnote).foregroundStyle(.secondary)
+            } footer: { Text("Your own limits replace the three levels. An offer that breaks one of them is a SKIP or a close call.") }
+            Section {
+                Stepper(value: Binding(get: { model.profile.shopPace ?? 1 }, set: { model.profile.shopPace = $0 }), in: 0.8...2, step: 0.05) {
+                    LabeledContent("Shopping takes me", value: pace)
+                }
+                Stepper(value: $model.profile.costPerMile, in: 0.05...0.8, step: 0.01) {
+                    LabeledContent("Fuel + wear per mile", value: String(format: "$%.2f", model.profile.costPerMile))
+                }
+            } header: { Text("You and your car") } footer: {
+                Text("Pro replaces the shopping time with what it learns from your finished trips.")
+            }
+            if model.profile.prop22 {
+                Section {
+                    Picker("My week so far", selection: Binding(get: { model.profile.weekMode ?? .auto },
+                                                                set: { model.profile.weekMode = $0 })) {
+                        Text("Automatic").tag(DriverProfile.WeekMode.auto)
+                        Text("Below the guarantee").tag(DriverProfile.WeekMode.below)
+                        Text("Above the guarantee").tag(DriverProfile.WeekMode.above)
                     }
                     Picker("Pickup city", selection: Binding(get: { model.profile.city ?? "" },
                                                              set: { model.profile.city = $0.isEmpty ? nil : $0 })) {
@@ -45,24 +109,24 @@ struct SettingsView: View {
                     Stepper(value: $model.weeklyHoursGoal, in: 5...70, step: 1) {
                         LabeledContent("Hours online per week", value: String(format: "%.0f", model.weeklyHoursGoal))
                     }
-                }
-                Section {
-                    Toggle("Spoken verdict", isOn: $model.speak)
-                    Picker("Plan", selection: $model.plan) {
-                        Text("Free").tag(AppModel.Plan.free)
-                        Text("Pro (prototype switch)").tag(AppModel.Plan.pro)
-                    }
-                } header: { Text("Verdict") } footer: {
-                    Text("Free and Pro run entirely on this phone and never contact a server. A future optional Coach subscription would add cloud backup and AI shift summaries.")
-                }
-                Section("Privacy") {
-                    Text("Gigsieve reads only the text of offer cards while you watch, on this phone. It never logs in to your driver accounts, never taps, and never saves or sends screen images. The text of the last 50 offers is kept on this phone; you can see and clear it in Diagnostics.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    NavigationLink("Diagnostics") { DiagnosticsView() }
+                } header: { Text("Prop 22 (Pro)") } footer: {
+                    Text("Automatic works it out from the finished trips Gigsieve has read.")
                 }
             }
-            .navigationTitle("Rules")
+            Section("Test version") {
+                Picker("Plan", selection: $model.plan) {
+                    Text("Free").tag(AppModel.Plan.free)
+                    Text("Pro").tag(AppModel.Plan.pro)
+                }
+            }
         }
+        .navigationTitle("Advanced")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var pace: String {
+        let d = ((model.profile.shopPace ?? 1) - 1) * 100
+        return abs(d) < 1 ? "as shown" : String(format: "%.0f%% %@", abs(d), d > 0 ? "longer" : "less time")
     }
 }
 

@@ -1,64 +1,106 @@
 import ActivityKit
 import Foundation
 import OfferKit
+import UIKit
 
 /// Shows the latest verdict in the Dynamic Island and on the Lock Screen while the in-app watcher runs.
+/// Every update expires after `maxAge` and a heartbeat renews it, so if the app is gone the eye shows closed.
 @MainActor
 final class LiveActivityController {
     private var activity: Activity<VerdictActivity>?
+    private var state = VerdictActivity.ContentState.waiting
     private var reset: Task<Void, Never>?
+    private var heartbeat: Task<Void, Never>?
+    private(set) var paused = false
+    private static let maxAge: TimeInterval = 150
+
+    /// Removes activities a previous run of the app left behind.
+    static func endLeftovers() {
+        for a in Activity<VerdictActivity>.activities { Task { await a.end(nil, dismissalPolicy: .immediate) } }
+    }
 
     func start(platform: String) {
-        guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        activity = try? Activity.request(attributes: VerdictActivity(platform: platform),
-                                         content: .init(state: .waiting, staleDate: nil))
+        paused = false
+        if activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled {
+            state = .waiting
+            activity = try? Activity.request(attributes: VerdictActivity(platform: platform), content: content(.waiting))
+        } else {
+            push(.waiting)
+        }
+        heartbeat?.cancel()
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { return }
+                await self.activity?.update(self.content(self.state))
+            }
+        }
+    }
+
+    func setPaused(_ p: Bool) {
+        paused = p
+        reset?.cancel()
+        push(p ? .paused : .waiting)
     }
 
     func show(offer: Offer, verdict: Verdict) {
-        guard let activity else { return }
+        guard !paused else { return }
         let kind: VerdictActivity.ContentState.Kind
-        switch verdict.kind {
-        case .take: kind = .take
-        case .skip: kind = .skip
-        case .close: kind = .close
-        }
-        let state = VerdictActivity.ContentState(kind: kind, pay: offer.pay, perHour: verdict.netPerHour,
-                                                 reason: verdict.reasons.first ?? "",
-                                                 prop22Floor: verdict.prop22Floor)
         let title: LocalizedStringResource
         switch verdict.kind {
-        case .take: title = "New offer: TAKE"
-        case .skip: title = "New offer: SKIP"
-        case .close: title = "New offer: CLOSE CALL"
+        case .take: kind = .take; title = "New offer: TAKE"
+        case .skip: kind = .skip; title = "New offer: SKIP"
+        case .close: kind = .close; title = "New offer: CLOSE CALL"
         }
         // The alert opens the Dynamic Island and plays a sound, so two SKIPs in a row still look like two offers.
-        let alert = AlertConfiguration(title: title, body: "\(verdict.reasons.first ?? "")", sound: .default)
-        reset?.cancel()
-        reset = Task {
-            await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(60)), alertConfiguration: alert)
-            // An offer is only on screen for about a minute: then go back to waiting, so an old verdict never lingers.
-            try? await Task.sleep(for: .seconds(60))
-            guard !Task.isCancelled else { return }
-            await activity.update(.init(state: .waiting, staleDate: nil))
-        }
+        push(.init(kind: kind, pay: offer.pay, perHour: verdict.netPerHour, reason: verdict.reasons.first ?? "",
+                   prop22Floor: verdict.prop22Floor),
+             alert: AlertConfiguration(title: title, body: "\(verdict.reasons.first ?? "")", sound: .default))
+        // An offer is only on screen for about a minute: then go back to waiting, so an old verdict never lingers.
+        backToWaiting(after: 60)
     }
 
     /// A short message (no alert), then back to waiting.
     func note(_ text: String) {
-        guard let activity else { return }
-        reset?.cancel()
-        reset = Task {
-            await activity.update(.init(state: .init(kind: .waiting, pay: nil, perHour: nil, reason: text), staleDate: nil))
-            try? await Task.sleep(for: .seconds(15))
-            guard !Task.isCancelled else { return }
-            await activity.update(.init(state: .waiting, staleDate: nil))
-        }
+        guard !paused else { return }
+        push(.init(kind: .waiting, pay: nil, perHour: nil, reason: text))
+        backToWaiting(after: 15)
     }
 
     func end() {
         reset?.cancel()
-        let a = activity
+        heartbeat?.cancel()
+        paused = false
+        guard let a = activity else { return }
         activity = nil
-        Task { await a?.end(nil, dismissalPolicy: .immediate) }
+        // Once capture stops iOS may suspend the app at once: ask for the moment it takes to remove the eye.
+        let app = UIApplication.shared
+        let id = app.beginBackgroundTask(withName: "end-activity")
+        Task {
+            await a.end(nil, dismissalPolicy: .immediate)
+            app.endBackgroundTask(id)
+        }
+    }
+
+    // MARK: helpers
+
+    private func content(_ s: VerdictActivity.ContentState) -> ActivityContent<VerdictActivity.ContentState> {
+        .init(state: s, staleDate: Date().addingTimeInterval(Self.maxAge))
+    }
+
+    private func push(_ s: VerdictActivity.ContentState, alert: AlertConfiguration? = nil) {
+        state = s
+        guard let activity else { return }
+        let c = content(s)
+        Task { await activity.update(c, alertConfiguration: alert) }
+    }
+
+    private func backToWaiting(after seconds: Double) {
+        reset?.cancel()
+        reset = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self, !self.paused else { return }
+            self.push(.waiting)
+        }
     }
 }

@@ -43,6 +43,8 @@ public struct Offer: Codable, Equatable, Sendable {
     /// Minutes until "deliver by" time, when the card shows a deadline instead of a duration.
     public var deliverByMinutes: Double?
     public var seenAt: Date
+    /// The driver also does the shopping: time matters far more than miles there.
+    public var isShop: Bool?
 
     public init(platform: Platform, pay: Double, includesTip: Bool = false, minutes: Double? = nil,
                 miles: Double? = nil, stops: Int = 1, store: String? = nil, deliverByMinutes: Double? = nil,

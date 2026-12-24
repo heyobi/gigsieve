@@ -102,6 +102,7 @@ targets:
     sources:
       - GigsieveWidgets
       - Gigsieve/Watch/VerdictActivity.swift
+      - Gigsieve/Watch/EyeControl.swift
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework

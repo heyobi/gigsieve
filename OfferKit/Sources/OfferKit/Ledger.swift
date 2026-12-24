@@ -51,6 +51,9 @@ public struct Delivery: Codable, Equatable, Sendable {
     public var shownTip: Double?
     /// True when the page did not show the tip: `base` then holds the whole pay and must not count as non-tip pay.
     public var tipUnknown: Bool?
+    /// Minutes the offer card promised, if we saw the offer: the driver's real pace is learned from the difference.
+    public var shownMinutes: Double?
+    public var isShop: Bool?
 
     public init(platform: Platform, completedAt: Date, engagedMinutes: Double, engagedMiles: Double, base: Double,
                 tip: Double, promo: Double = 0, pickupCity: String? = nil, store: String? = nil, shownTip: Double? = nil) {
@@ -66,6 +69,7 @@ public struct Delivery: Codable, Equatable, Sendable {
         self.init(platform: platform, completedAt: trip.completedAt, engagedMinutes: trip.minutes, engagedMiles: trip.miles,
                   base: trip.total - (trip.tip ?? 0), tip: trip.tip ?? 0, pickupCity: pickupCity)
         if trip.tip == nil { tipUnknown = true }
+        isShop = trip.isShop
     }
 }
 
@@ -113,6 +117,24 @@ public struct Ledger: Sendable {
             events.remove(at: i)
         }
         return append(.delivered(d))
+    }
+
+    /// The offer card this finished trip came from: same pay, within four hours.
+    public func offer(for trip: PastTrip) -> Offer? {
+        let pay = trip.expected ?? trip.total
+        return events.compactMap { e -> Offer? in if case .offerSeen(let o) = e { return o } else { return nil } }
+            .filter { abs($0.pay - pay) < 0.011 && abs($0.seenAt.timeIntervalSince(trip.completedAt)) < 4 * 3600 }
+            .min { abs($0.seenAt.timeIntervalSince(trip.completedAt)) < abs($1.seenAt.timeIntervalSince(trip.completedAt)) }
+    }
+
+    /// How long trips really take this driver compared with the time on the card (1.4 = 40% longer), and from how many.
+    /// Nil until there are enough trips.
+    public func pace(shop: Bool, minSamples: Int = 3) -> (factor: Double, trips: Int)? {
+        let pairs = deliveries.filter { ($0.isShop ?? false) == shop }
+            .compactMap { d in d.shownMinutes.map { (shown: $0, real: d.engagedMinutes) } }.filter { $0.shown >= 5 }
+        guard pairs.count >= minSamples else { return nil }
+        let f = pairs.map(\.real).reduce(0, +) / pairs.map(\.shown).reduce(0, +)
+        return (min(max(f, 0.8), 2), pairs.count)
     }
 
     /// Of what trips paid above their own Prop 22 guarantee, how much was really tip (the rest was high base pay).

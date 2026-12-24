@@ -9,7 +9,7 @@ struct WeekView: View {
         NavigationStack {
             List {
                 if !model.profile.prop22 {
-                    Text("Prop 22 tracking is off (Rules tab). Turn it on if you drive in California.")
+                    Text("Prop 22 tracking is off in Settings. Turn it on if you drive in California.")
                         .foregroundStyle(.secondary)
                 }
                 if model.showingSample {

@@ -16,15 +16,20 @@ final class WatchPipeline {
     private let queue = DispatchQueue(label: "gigsieve.watch.ocr", qos: .userInitiated)
     private let lock = NSLock()
     private var busy = false
+    private var paused = false
+    /// Text reads in a row without an offer: a moving map would otherwise keep the reader busy all shift.
+    private var misses = 0
+    private let baseInterval: TimeInterval
     private var repeats = RepeatFilter()
     private var trips = TripReader()
     private var stats: Shared.WatcherStats
     private var lastStatsWrite = Date.distantPast
     private let speaker = Speaker()
 
-    init(source: Shared.WatcherStats.Source, fast: Bool, minInterval: TimeInterval = 0.6) {
+    init(source: Shared.WatcherStats.Source, fast: Bool, minInterval: TimeInterval = 1) {
         self.source = source
         self.fast = fast
+        baseInterval = minInterval
         gate = ChangeGate(minInterval: minInterval, threshold: 0.02)
         UIDevice.current.isBatteryMonitoringEnabled = true
         stats = Shared.WatcherStats(source: source, startedAt: Date(), batteryAtStart: Self.battery())
@@ -36,10 +41,25 @@ final class WatchPipeline {
         writeStats(force: true)
     }
 
+    /// Closed eye: frames are dropped unread. Opening it again reads the whole screen once.
+    func setPaused(_ p: Bool) {
+        lock.lock()
+        paused = p
+        if !p { gate = ChangeGate(minInterval: baseInterval, threshold: 0.02); misses = 0 }
+        lock.unlock()
+    }
+
+    /// An offer stays up for many seconds, so looking a little less often on a busy screen costs nothing but saves battery.
+    private var interval: TimeInterval {
+        let p = ProcessInfo.processInfo
+        if p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical { return 2.5 }
+        return misses >= 10 ? baseInterval * 1.6 : baseInterval
+    }
+
     /// Call from the capture callback. Cheap when nothing changed: one 64×128 luma thumbnail.
     func process(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, now: Date = Date()) {
         lock.lock()
-        guard !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
+        guard !paused, !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
         stats.framesLooked += 1
         guard let sig = Self.signature(pixels), let band = gate.check(sig, at: now) else {
             lock.unlock(); writeStats(); return
@@ -56,6 +76,11 @@ final class WatchPipeline {
                 if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {
                     lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
                 }
+                // Something offer-like without its button: the card may be larger than the part that moved.
+                if band.upperBound - band.lowerBound < 0.9,
+                   let half = self.parser.parse(lines: lines, platform: .other, now: now), !half.hasButton {
+                    lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
+                }
                 let ms = Date().timeIntervalSince(t0) * 1000
                 var announce: Offer?
                 var trip: PastTrip?
@@ -63,7 +88,10 @@ final class WatchPipeline {
                 self.stats.ocrRuns += 1
                 self.stats.ocrMillisTotal += ms
                 self.stats.ocrMillisMax = max(self.stats.ocrMillisMax, ms)
-                if let parsed = self.parser.parse(lines: lines, platform: .other, now: now), parsed.confidence >= 0.6,
+                let parsed = self.parser.parse(lines: lines, platform: .other, now: now)
+                self.misses = parsed?.hasButton == true ? 0 : self.misses + 1
+                self.gate.minInterval = self.interval
+                if let parsed, parsed.hasButton, parsed.confidence >= 0.6,
                    self.repeats.isNew(parsed.offer, at: now) {
                     self.stats.offers += 1
                     announce = parsed.offer
@@ -97,14 +125,16 @@ final class WatchPipeline {
     static func verdict(_ o: Offer, snap: Shared.ContextSnapshot, now: Date) -> Verdict {
         let profile = (try? JSONDecoder().decode(DriverProfile.self, from: snap.profileJSON)) ?? DriverProfile()
         let model = ValueModel()
-        guard snap.pro else { return model.rulesVerdict(o, profile: profile) }
+        let pace = snap.pace?[o.isShop == true ? "shop" : "drive"] ?? 1
+        guard snap.pro else { return model.decide(o, profile: profile, context: nil, pace: pace) }
         let cal = Calendar.current
         let wd = cal.component(.weekday, from: now), h = cal.component(.hour, from: now)
         let perHour = snap.perHour.indices.contains(wd) && snap.perHour[wd].indices.contains(h) ? snap.perHour[wd][h] : 15
-        let ctx = MarketContext(opportunityPerHour: perHour,
+        var ctx = MarketContext(opportunityPerHour: perHour,
                                 regimeAProbability: profile.prop22 ? snap.regimeA[o.platform.prop22Group] ?? 0 : 0,
                                 tipShareAboveFloor: snap.tipShare?[o.platform.prop22Group] ?? 1)
-        return model.verdict(o, profile: profile, context: ctx)
+        ctx.pace = pace
+        return model.decide(o, profile: profile, context: ctx)
     }
 
     // MARK: diagnostics

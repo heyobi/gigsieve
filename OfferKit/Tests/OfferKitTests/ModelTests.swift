@@ -68,6 +68,37 @@ final class ValueModelTests: XCTestCase {
         XCTAssertNil(model.rulesVerdict(o, profile: profile).prop22Floor)
     }
 
+    func testGoalJudgesTimeAndMilesTogether() {
+        var p = DriverProfile()
+        XCTAssertEqual(model.decide(offer("good"), profile: p, context: nil).kind, .take)
+        XCTAssertEqual(model.decide(offer("low"), profile: p, context: nil).kind, .skip)
+        // Long but quick and well paid: miles alone must not turn it down.
+        let far = Offer(platform: .uberEats, pay: 30, minutes: 40, miles: 18)
+        XCTAssertEqual(model.decide(far, profile: p, context: nil).kind, .take)
+        // Hardly any miles, but an hour and a half of work.
+        let slow = Offer(platform: .uberEats, pay: 20, minutes: 90, miles: 2)
+        XCTAssertEqual(model.decide(slow, profile: p, context: nil).kind, .skip)
+        let middling = Offer(platform: .uberEats, pay: 13, minutes: 36, miles: 4)
+        p.goal = .easy; XCTAssertEqual(model.decide(middling, profile: p, context: nil).kind, .take)
+        p.goal = .high; XCTAssertEqual(model.decide(middling, profile: p, context: nil).kind, .skip)
+        p.goal = .custom
+        XCTAssertEqual(model.decide(far, profile: p, context: MarketContext(opportunityPerHour: 5)).kind, .skip, "own limits hold in Pro")
+    }
+
+    /// An hour on the card, 85 minutes in real life.
+    func testRealPaceLowersTheRateButRaisesTheGuarantee() throws {
+        let shop = Offer(platform: .uberEats, pay: 24, includesTip: true, minutes: 60, miles: 5)
+        let p = DriverProfile()
+        XCTAssertLessThan(model.goalVerdict(shop, profile: p, pace: 85.0 / 60).netPerHour, model.goalVerdict(shop, profile: p).netPerHour)
+        func v(_ pace: Double, _ pA: Double) -> Verdict {
+            var c = MarketContext(opportunityPerHour: 14, regimeAProbability: pA); c.pace = pace
+            return model.verdict(shop, profile: p, context: c)
+        }
+        XCTAssertLessThan(v(85.0 / 60, 0).value, v(1, 0).value, "above the guarantee, extra time is lost")
+        XCTAssertGreaterThan(v(85.0 / 60, 1).value, v(1, 1).value, "below it, the time really worked counts")
+        XCTAssertGreaterThan(try XCTUnwrap(v(85.0 / 60, 1).prop22Floor), try XCTUnwrap(v(1, 1).prop22Floor))
+    }
+
     func testAcceptanceBudget() {
         XCTAssertEqual(AcceptanceBudget(currentRate: 0.9, tierCutoff: nil).declineCost, 0)
         let far = AcceptanceBudget(currentRate: 0.95, tierCutoff: 0.7).declineCost

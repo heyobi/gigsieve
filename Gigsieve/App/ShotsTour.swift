@@ -31,9 +31,14 @@ enum ShotsTour {
             model.tab = .settings
             try? await Task.sleep(for: .seconds(2))
             await step("5-rules")
-            model.showDiagnosticsForShots = true
+            model.shotSheet = .advanced
             try? await Task.sleep(for: .seconds(2))
-            await step("6-diagnostics")
+            await step("6-advanced")
+            model.shotSheet = nil
+            try? await Task.sleep(for: .seconds(1))
+            model.shotSheet = .diagnostics
+            try? await Task.sleep(for: .seconds(2))
+            await step("7-diagnostics")
             await step("done")
         }
     }

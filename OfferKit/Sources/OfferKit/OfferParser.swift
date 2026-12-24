@@ -10,9 +10,12 @@ public struct OfferParser: Sendable {
         public var offer: Offer
         /// 0...1, how sure the parser is that this screen is an offer card.
         public var confidence: Double
+        /// The card's own Accept/Match button was read. Without it, dollars and minutes may be the day's earnings plus navigation.
+        public var hasButton: Bool
     }
 
-    private static let acceptWords = ["accept", "match", "tap to accept", "decline", "reject", "swipe to accept"]
+    private static let buttons: Set<String> = ["accept", "match", "decline", "reject", "tap to accept", "swipe to accept",
+                                               "accept order", "accept offer", "accept trip", "accept all"]
     private static let promoWords = ["boost", "promo", "surge", "peak", "bonus", "extra", "quest", "challenge"]
     private static let totalWords = ["incl", "includes", "including", "guaranteed", "total", "est", "estimated"]
     private static let noiseWords: Set<String> = [
@@ -35,6 +38,7 @@ public struct OfferParser: Sendable {
         guard !Self.isPastTrip(lower) else { return nil }
 
         // Pay: score every dollar amount and keep the best.
+        let anchor = lower.lastIndex { Self.minutes(in: $0) != nil || Self.miles([$0]) != nil || $0.contains("deliver by") } ?? lines.count
         var best: (score: Int, value: Double, index: Int)?
         for (i, line) in lines.enumerated() {
             let l = lower[i]
@@ -44,7 +48,8 @@ public struct OfferParser: Sendable {
                 if Self.totalWords.contains(where: { l.contains($0) }) { s += 2 }
                 if Self.promoWords.contains(where: { l.contains($0) }) || l.hasPrefix("+") { s -= 3 }
                 if l.contains("/hr") || l.contains("per hour") || l.contains("/mi") { s -= 4 }
-                if best == nil || s > best!.score || (s == best!.score && i < best!.index) {
+                // On a tie the amount closest above the time/distance line wins: the day's total sits higher up.
+                if best == nil || s > best!.score || (s == best!.score && i > best!.index && i < anchor) {
                     best = (s, v, i)
                 }
             }
@@ -80,12 +85,14 @@ public struct OfferParser: Sendable {
         var confidence = 0.4
         if minutes != nil || deliverBy != nil { confidence += 0.2 }
         if miles != nil { confidence += 0.2 }
-        if lower.contains(where: { l in Self.acceptWords.contains(where: { l.contains($0) }) }) { confidence += 0.2 }
+        let hasButton = lower.contains(where: Self.isButton)
+        if hasButton { confidence += 0.2 }
         guard miles != nil || minutes != nil || deliverBy != nil else { return nil }
 
-        let offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
+        var offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
                           miles: miles, stops: stops, store: store, deliverByMinutes: deliverBy, seenAt: now)
-        return Result(offer: offer, confidence: min(1, confidence))
+        if lower.contains(where: Self.isShopLine) { offer.isShop = true }
+        return Result(offer: offer, confidence: min(1, confidence), hasButton: hasButton)
     }
 
     /// A finished trip in the driver app's history also shows pay, time and miles, but it is not an offer.
@@ -95,6 +102,15 @@ public struct OfferParser: Sendable {
         // A full calendar date ("Dec 3, 2026"): offers only ever show a time.
         if lower.contains(where: { capture(#"\b([a-z]{3,9}\.? \d{1,2}, 20\d\d)\b"#, $0) != nil }) { return true }
         return lower.contains("duration") && lower.contains("distance")
+    }
+
+    static func isButton(_ l: String) -> Bool {
+        buttons.contains(l.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
+    }
+
+    /// "Shop & deliver", "Shop and pay"
+    static func isShopLine(_ l: String) -> Bool {
+        l.range(of: #"\bshop\s*(&|and|\+)\s*(deliver|pay)"#, options: .regularExpression) != nil
     }
 
     // MARK: token helpers

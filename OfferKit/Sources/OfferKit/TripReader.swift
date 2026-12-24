@@ -10,6 +10,9 @@ public struct PastTrip: Codable, Equatable, Sendable {
     public var tip: Double?
     /// The page mentions Uber, so it is that platform whatever the driver selected.
     public var isUber: Bool
+    /// "You were expected to earn $23.04": the pay the offer card showed.
+    public var expected: Double?
+    public var isShop: Bool?
 
     public init(completedAt: Date, total: Double, minutes: Double, miles: Double, tip: Double? = nil, isUber: Bool = false) {
         self.completedAt = completedAt; self.total = total; self.minutes = minutes; self.miles = miles
@@ -51,8 +54,11 @@ public struct TripReader: Sendable {
                 .flatMap({ OfferParser.money(in: $0).first }), total > 0, total < 1000,
               let minutes = lower.lazy.compactMap({ OfferParser.minutes(in: $0) }).first, minutes > 0,
               let miles = lower.lazy.compactMap({ OfferParser.miles([$0]) }).first else { return nil }
-        return PastTrip(completedAt: date, total: total, minutes: minutes, miles: miles,
-                        isUber: lower.contains { $0.contains("uber") })
+        var trip = PastTrip(completedAt: date, total: total, minutes: minutes, miles: miles,
+                            isUber: lower.contains { $0.contains("uber") })
+        trip.expected = lines.first { $0.lowercased().contains("expected to earn") }.flatMap { OfferParser.money(in: $0).first }
+        if lower.contains(where: OfferParser.isShopLine) { trip.isShop = true }
+        return trip
     }
 
     /// "Dec 22, 2026 • 2:35 PM"

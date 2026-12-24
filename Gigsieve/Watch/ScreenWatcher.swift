@@ -39,6 +39,10 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         picker.present()
     }
 
+    /// Closed eye: capture stays allowed, but nothing is looked at.
+    @MainActor
+    func setPaused(_ p: Bool) { pipeline?.setPaused(p) }
+
     @MainActor
     func stop() {
         let s = stream
@@ -117,5 +121,6 @@ final class ScreenWatcher {
     init(onState: @escaping (WatchState) -> Void) { self.onState = onState }
     func start() { onState(.stopped(error: "Screen watching needs a real iPhone.")) }
     func stop() { onState(.stopped(error: nil)) }
+    func setPaused(_ p: Bool) {}
 }
 #endif

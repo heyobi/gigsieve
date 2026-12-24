@@ -3,7 +3,13 @@ import SwiftUI
 
 @main
 struct GigsieveApp: App {
-    @StateObject private var model = AppModel()
+    // Created at launch, also when only the Control Center button woke the app.
+    @StateObject private var model: AppModel
+
+    init() {
+        let m = AppModel.shared
+        _model = StateObject(wrappedValue: m)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -22,10 +28,12 @@ struct RootView: View {
             TabView(selection: $model.tab) {
                 LiveView().tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }.tag(AppModel.Tab.live)
                 WeekView().tabItem { Label("Week", systemImage: "calendar") }.tag(AppModel.Tab.week)
-                SettingsView().tabItem { Label("Rules", systemImage: "slider.horizontal.3") }.tag(AppModel.Tab.settings)
+                SettingsView().tabItem { Label("Settings", systemImage: "slider.horizontal.3") }.tag(AppModel.Tab.settings)
             }
             .tint(Theme.accent)
-            .sheet(isPresented: $model.showDiagnosticsForShots) { NavigationStack { DiagnosticsView() } }
+            .sheet(item: $model.shotSheet) { s in
+                NavigationStack { if s == .advanced { AdvancedView() } else { DiagnosticsView() } }
+            }
         } else {
             ConsentView()
         }
@@ -40,6 +48,17 @@ enum Theme {
 
     static func color(_ k: Verdict.Kind) -> Color {
         switch k { case .take: return take; case .skip: return skip; case .close: return close }
+    }
+    /// Deep enough for white text in bright sun.
+    static func gradient(_ k: Verdict.Kind?) -> LinearGradient {
+        let c: [Color]
+        switch k {
+        case .take: c = [Color(red: 0.05, green: 0.50, blue: 0.30), Color(red: 0.01, green: 0.29, blue: 0.21)]
+        case .skip: c = [Color(red: 0.72, green: 0.17, blue: 0.19), Color(red: 0.40, green: 0.06, blue: 0.13)]
+        case .close: c = [Color(red: 0.66, green: 0.40, blue: 0.03), Color(red: 0.40, green: 0.22, blue: 0.02)]
+        case nil: c = [Color(red: 0.07, green: 0.42, blue: 0.45), Color(red: 0.03, green: 0.17, blue: 0.22)]
+        }
+        return LinearGradient(colors: c, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
     static func word(_ k: Verdict.Kind) -> String {
         switch k { case .take: return "TAKE"; case .skip: return "SKIP"; case .close: return "CLOSE CALL" }

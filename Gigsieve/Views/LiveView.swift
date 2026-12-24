@@ -11,14 +11,17 @@ struct LiveView: View {
                 ScrollView {
                     // iPad and the open iPhone Duo: two columns, so no wide empty margins.
                     if geo.size.width >= 700 {
-                        HStack(alignment: .top, spacing: 18) {
-                            VStack(spacing: 18) { VerdictCard(); WatchCard() }
-                            DemoStrip()
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(spacing: 16) { VerdictCard(); WatchCard() }
+                            VStack(spacing: 16) { TodayCard(); LearnedCard(); if !model.inAppWatching { DemoStrip() } }
                         }
                         .padding()
                     } else {
-                        VStack(spacing: 18) { VerdictCard(); WatchCard(); DemoStrip() }
-                            .padding()
+                        VStack(spacing: 16) {
+                            VerdictCard(); WatchCard(); TodayCard(); LearnedCard()
+                            if !model.inAppWatching { DemoStrip() }
+                        }
+                        .padding()
                     }
                 }
             }
@@ -28,84 +31,125 @@ struct LiveView: View {
     }
 }
 
+/// The one thing to see: the word, what an hour of this is worth, and what stays in your pocket.
 struct VerdictCard: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let last = model.last {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(Theme.word(last.verdict.kind))
-                        .font(.system(size: 52, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Theme.color(last.verdict.kind))
+        let v = model.last?.verdict
+        VStack(alignment: .leading, spacing: 14) {
+            if let last = model.last, let v {
+                HStack {
+                    Text(last.offer.isShop == true ? "Shop & deliver" : last.offer.store ?? last.offer.platform.displayName)
+                        .lineLimit(1)
                     Spacer()
-                    Text(last.offer.pay, format: .currency(code: "USD"))
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                    Text(last.offer.pay, format: .currency(code: "USD")).monospacedDigit()
                 }
-                HStack(spacing: 16) {
-                    Metric(title: "per hour", value: String(format: "$%.0f", last.verdict.netPerHour))
-                    if let pm = last.verdict.payPerMile { Metric(title: "per mile", value: String(format: "$%.2f", pm)) }
-                    Metric(title: "minutes", value: String(format: "%.0f", last.offer.engagedMinutes))
-                    if let mi = last.offer.miles { Metric(title: "miles", value: String(format: "%.1f", mi)) }
+                .font(.subheadline.weight(.semibold)).opacity(0.85)
+                Text(Theme.word(v.kind))
+                    .font(.system(size: 60, weight: .black, design: .rounded))
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(String(format: "$%.0f", v.netPerHour))
+                        .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("an hour, after car costs").font(.subheadline).opacity(0.85)
                 }
-                if let floor = last.verdict.prop22Floor {
-                    Text(String(format: "Prop 22 guarantee for this trip: about $%.2f plus tips. Paid only if your whole week ends below the guarantee.", floor))
-                        .font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: "Keep $%.2f", k)) }
+                    Chip(icon: "clock", text: String(format: "%.0f min", v.realMinutes ?? last.offer.engagedMinutes))
+                    if let mi = last.offer.miles { Chip(icon: "road.lanes", text: String(format: "%.1f mi", mi)) }
                 }
-                ForEach(last.verdict.reasons.prefix(3), id: \.self) { r in
-                    Label(r, systemImage: "chevron.right.circle").font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(v.reasons.prefix(3), id: \.self) { Text($0) }
+                    if let floor = v.prop22Floor {
+                        Text(String(format: "Prop 22 guarantee: about $%.0f plus tips, if your week ends below it", floor))
+                    }
                 }
-                if !last.verdict.usedModel {
-                    Text("Free rules. Pro adds hour-by-hour opportunity, Prop 22 week and tip history.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+                .font(.footnote).opacity(0.9)
             } else {
-                Text("Waiting for an offer")
-                    .font(.title2.weight(.semibold))
-                Text("Start watching, then open your delivery app. When an offer appears, you hear TAKE or SKIP. Gigsieve never taps anything for you.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Image(systemName: model.eyeOpen ? "eye.fill" : "eye.slash.fill")
+                    .font(.system(size: 40, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(model.eyeOpen ? "Watching for offers" : "Know before you accept")
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                Text(model.eyeOpen ? "Go to your delivery app. You will hear the answer when an offer comes in."
+                     : "Gigsieve reads each offer and tells you what it is really worth per hour, after your car costs.")
+                    .font(.subheadline).opacity(0.9)
             }
         }
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(RoundedRectangle(cornerRadius: 24).fill(Color(.secondarySystemGroupedBackground)))
-        .overlay(RoundedRectangle(cornerRadius: 24)
-            .stroke(model.last.map { Theme.color($0.verdict.kind) } ?? .clear, lineWidth: 3))
+        .padding(22)
+        .background(Theme.gradient(v?.kind), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
+        .animation(.snappy, value: v)
         .accessibilityElement(children: .combine)
     }
 }
 
-struct Metric: View {
-    var title: String
-    var value: String
+private struct Chip: View {
+    var icon: String
+    var text: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline.monospacedDigit())
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }
+        Label(text, systemImage: icon)
+            .font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(.white.opacity(0.18), in: Capsule())
+    }
+}
+
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 
 struct WatchCard: View {
     @EnvironmentObject var model: AppModel
+    @State private var stats: Shared.WatcherStats?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Screen watcher", systemImage: "eye")
-                .font(.headline)
-            Text("Reads offer cards with on-device text recognition, about once a second, only while you watch. Images never leave this phone. Lock the screen or tap the red indicator to stop.")
-                .font(.footnote).foregroundStyle(.secondary)
+        Card {
             HStack {
-                WatchControl()
+                Label(title, systemImage: model.eyeOpen ? "eye.fill" : "eye.slash")
+                    .font(.headline)
+                    .foregroundStyle(model.eyeOpen ? Theme.accent : .secondary)
+                    .contentTransition(.symbolEffect(.replace))
                 Spacer()
                 Picker("App", selection: $model.activePlatform) {
                     ForEach([Platform.uberEats, .doorDash, .instacart, .grubhub], id: \.self) { Text($0.displayName).tag($0) }
                 }
                 .pickerStyle(.menu)
             }
+            WatchControl()
+            if let line = battery {
+                Label(line, systemImage: "battery.75percent").font(.footnote).foregroundStyle(.secondary)
+            }
+            Text("Tip: add the Gigsieve eye to Control Center to open and close it from any app.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Color(.secondarySystemGroupedBackground)))
+        .task {
+            while !Task.isCancelled {
+                stats = Shared.loadStats()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    private var title: String {
+        model.eyeOpen ? "Watching" : model.inAppWatching ? "Eye closed" : "Not watching"
+    }
+
+    /// Plain numbers from this phone. The battery figure is the whole phone, so our own share is shown next to it.
+    private var battery: String? {
+        guard let s = stats, let perHour = s.batteryPerHour else { return nil }
+        let busy = String(format: "Gigsieve was reading %.0f%% of the time", s.readingShare * 100)
+        return perHour <= 0 ? "Charging. \(busy)."
+            : String(format: "Whole phone: %.0f%% an hour, with maps and your delivery app. ", perHour) + busy + "."
     }
 }
 
@@ -115,23 +159,123 @@ struct WatchControl: View {
 
     var body: some View {
         if #available(iOS 27.0, *) {
-            VStack(alignment: .leading, spacing: 4) {
-                Button { model.toggleInAppWatch() } label: {
-                    Label(model.inAppWatching ? "Stop watching" : "Start watching",
-                          systemImage: model.inAppWatching ? "stop.circle.fill" : "record.circle")
-                        .font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Button { model.setEye(!model.eyeOpen) } label: {
+                        Label(model.eyeOpen ? "Close the eye" : model.inAppWatching ? "Open the eye" : "Start watching",
+                              systemImage: model.eyeOpen ? "eye.slash" : "eye")
+                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(model.eyeOpen ? Color(.systemGray) : Theme.accent)
+                    if model.inAppWatching {
+                        Button { model.toggleInAppWatch() } label: {
+                            Text("End").font(.headline).padding(.vertical, 8)
+                        }
+                        .buttonStyle(.bordered).tint(.red)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(model.inAppWatching ? .red : Theme.accent)
+                .buttonBorderShape(.capsule)
                 if let e = model.watchError { Text(e).font(.caption).foregroundStyle(.red) }
             }
         } else {
-            BroadcastButton().frame(width: 56, height: 56)
-            VStack(alignment: .leading) {
-                Text("Start watching").font(.subheadline.weight(.semibold))
-                Text("Turn the microphone OFF in the sheet.").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                BroadcastButton().frame(width: 56, height: 56)
+                VStack(alignment: .leading) {
+                    Text("Start watching").font(.subheadline.weight(.semibold))
+                    Text("Turn the microphone OFF in the sheet.").font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
+    }
+}
+
+/// The difference it makes, in the driver's own numbers.
+struct TodayCard: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let t = model.today
+        Card {
+            Text("Today").font(.headline)
+            if t.checked == 0 {
+                Text("Your first offers will show here: what the good ones pay per hour, and what you avoided.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                HStack(alignment: .top) {
+                    Big(value: t.takePerHour.map { String(format: "$%.0f/h", $0) } ?? "–", label: "TAKE offers", color: Theme.take)
+                    Spacer()
+                    Big(value: t.skipPerHour.map { String(format: "$%.0f/h", $0) } ?? "–", label: "SKIP offers", color: Theme.skip)
+                    Spacer()
+                    Big(value: "\(t.skipped) of \(t.checked)", label: "worth skipping", color: .primary)
+                }
+                Text("Average of today's offers, after car costs and before waiting time.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private struct Big: View {
+        var value: String, label: String, color: Color
+        var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value).font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit().foregroundStyle(color)
+                Text(label).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Pro: what the verdicts know about this driver that no fixed rule can.
+struct LearnedCard: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let group = model.activePlatform.prop22Group
+        Card {
+            HStack {
+                Text("Learned from you").font(.headline)
+                Spacer()
+                Text("PRO").font(.caption2.weight(.heavy)).padding(.horizontal, 8).padding(.vertical, 4)
+                    .foregroundStyle(.white).background(Theme.gradient(nil), in: Capsule())
+            }
+            if model.plan == .pro {
+                row("cart", "Shopping orders", model.ledger.pace(shop: true).map { time($0) } ?? "learns after 3 trips")
+                row("car", "Other deliveries", model.ledger.pace(shop: false).map { time($0) } ?? "learns after 3 trips")
+                if model.profile.prop22 {
+                    row("shield.lefthalf.filled", "Prop 22 week", week(group))
+                }
+                Text("Open your finished trips in the delivery app while the eye is open. Everything stays on this phone.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Pro learns how long orders really take you, follows your Prop 22 week, and knows which hours are worth waiting in.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func time(_ p: (factor: Double, trips: Int)) -> String {
+        let d = (p.factor - 1) * 100
+        return abs(d) < 5 ? "as shown (\(p.trips) trips)" : String(format: "%.0f%% %@ (%d trips)", abs(d), d > 0 ? "longer" : "faster", p.trips)
+    }
+
+    private func week(_ group: String) -> String {
+        switch model.profile.weekMode ?? .auto {
+        case .below: return "below, set by you"
+        case .above: return "above, set by you"
+        case .auto:
+            guard model.hasForecast(group) else { return "needs your trips" }
+            return model.regime(for: group).probabilityRegimeA >= 0.5 ? "likely below" : "likely above"
+        }
+    }
+
+    private func row(_ icon: String, _ title: String, _ value: String) -> some View {
+        HStack {
+            Label(title, systemImage: icon)
+            Spacer()
+            Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
     }
 }
 

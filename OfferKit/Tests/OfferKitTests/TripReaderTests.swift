@@ -13,6 +13,7 @@ final class TripReaderTests: XCTestCase {
         let t = try XCTUnwrap(r.feed(header, at: now, calendar: cal))
         XCTAssertEqual(t.total, 18.40); XCTAssertEqual(t.minutes, 72); XCTAssertEqual(t.miles, 14.25)
         XCTAssertNil(t.tip); XCTAssertTrue(t.isUber)
+        XCTAssertEqual(t.expected, 18.90); XCTAssertEqual(t.isShop, true)
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: t.completedAt)
         XCTAssertEqual([c.year, c.month, c.day, c.hour, c.minute], [2026, 12, 3, 14, 10])
         XCTAssertNil(r.feed(header, at: now.addingTimeInterval(1), calendar: cal), "same page again teaches nothing")
@@ -56,6 +57,25 @@ final class TripReaderTests: XCTestCase {
         }
         XCTAssertLessThan(v(0.2, 1), v(1, 1) - 5)
         XCTAssertEqual(v(0.2, 0), v(1, 0), accuracy: 0.001, "above the guarantee the shown pay is what you keep")
+    }
+
+    func testShoppingPaceIsLearnedFromOffersAndTrips() {
+        var l = Ledger()
+        for i in 0..<3 {
+            let seen = now.addingTimeInterval(Double(i) * 86400)
+            var o = Offer(platform: .uberEats, pay: 23.04 + Double(i), includesTip: true, minutes: 60, miles: 8, seenAt: seen)
+            o.isShop = true
+            l.append(.offerSeen(o))
+            var t = PastTrip(completedAt: seen.addingTimeInterval(5400), total: 22.89 + Double(i), minutes: 85, miles: 8, tip: 5)
+            t.expected = 23.04 + Double(i); t.isShop = true
+            var d = Delivery(platform: .uberEats, trip: t, pickupCity: nil)
+            XCTAssertEqual(l.offer(for: t)?.pay, t.expected)
+            d.shownMinutes = l.offer(for: t)?.minutes
+            XCTAssertNil(l.pace(shop: true))
+            l.record(d)
+        }
+        XCTAssertEqual(l.pace(shop: true)?.factor ?? 0, 85.0 / 60, accuracy: 0.001)
+        XCTAssertNil(l.pace(shop: false))
     }
 
     func testTipShareIsLearnedFromOwnTrips() {

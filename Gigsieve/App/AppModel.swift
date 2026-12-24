@@ -6,12 +6,14 @@ import SwiftUI
 /// There is no network code in this target: cloud features will live behind `CloudGate` (Coach subscription only).
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+    /// CI screenshot tour only.
+    enum ShotSheet: Int, Identifiable { case advanced, diagnostics; var id: Int { rawValue } }
     enum Tab: Hashable { case live, week, settings }
     enum Plan: String, Codable, CaseIterable { case free, pro }
 
     @Published var tab: Tab = .live
-    /// CI screenshot tour only.
-    @Published var showDiagnosticsForShots = false
+    @Published var shotSheet: ShotSheet?
     @Published var consented: Bool { didSet { defaults.set(consented, forKey: "consented") } }
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
@@ -28,6 +30,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var watching = false
     @Published private(set) var inAppWatching = false
     @Published private(set) var watchError: String?
+    /// False while the driver closed the eye during a session.
+    @Published private(set) var eyeOpen = false
+    @Published private(set) var today = Today()
+
+    /// What following the verdicts was worth today: average dollars per hour after car costs.
+    struct Today: Equatable {
+        var checked = 0
+        var skipped = 0
+        var takePerHour: Double?
+        var skipPerHour: Double?
+    }
 
     let valueModel = ValueModel()
     let parser = OfferParser()
@@ -50,23 +63,53 @@ final class AppModel: ObservableObject {
                                onTrips: { [weak self] in Task { @MainActor in self?.importTrips() } })
         writeSnapshot()
         importTrips()
+        refreshToday()
+        LiveActivityController.endLeftovers()
+        EyeCommand.sessionRunning = { [weak self] in self?.inAppWatching ?? false }
+        EyeCommand.isOpen = { [weak self] in self?.eyeOpen ?? false }
+        EyeCommand.set = { [weak self] open in self?.setEye(open) }
+    }
+
+    func refreshToday() {
+        let start = Calendar.current.startOfDay(for: Date())
+        var t = Today()
+        var keep: [Verdict.Kind: Double] = [:], minutes: [Verdict.Kind: Double] = [:]
+        for case .offerSeen(let o) in ledger.events where o.seenAt >= start {
+            let v = decide(o, now: o.seenAt)
+            t.checked += 1
+            if v.kind == .skip { t.skipped += 1 }
+            keep[v.kind, default: 0] += v.keep ?? o.pay
+            minutes[v.kind, default: 0] += v.realMinutes ?? o.engagedMinutes
+        }
+        func rate(_ k: Verdict.Kind) -> Double? { minutes[k].flatMap { $0 > 0 ? (keep[k] ?? 0) / ($0 / 60) : nil } }
+        t.takePerHour = rate(.take)
+        t.skipPerHour = rate(.skip)
+        today = t
     }
 
     // MARK: decisions
 
     func decide(_ offer: Offer, now: Date = Date()) -> Verdict {
-        guard plan == .pro else { return valueModel.rulesVerdict(offer, profile: profile) }
-        return valueModel.verdict(offer, profile: profile, context: context(for: offer, now: now))
+        valueModel.decide(offer, profile: profile, context: plan == .pro ? context(for: offer, now: now) : nil,
+                          pace: pace(shop: offer.isShop ?? false))
+    }
+
+    /// Real time compared with the card's time: learned in Pro, else the driver's own estimate for shopping.
+    func pace(shop: Bool) -> Double {
+        if plan == .pro, let p = ledger.pace(shop: shop) { return p.factor }
+        return shop ? profile.shopPace ?? 1 : 1
     }
 
     func context(for offer: Offer, now: Date) -> MarketContext {
         let cal = Calendar.current
         let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
         let perHour = opp.perHour(weekday: cal.component(.weekday, from: now), hour: cal.component(.hour, from: now))
-        return MarketContext(opportunityPerHour: perHour,
+        var c = MarketContext(opportunityPerHour: perHour,
                              regimeAProbability: regimeAProbability(offer.platform.prop22Group, now: now),
                              tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store),
                              tipShareAboveFloor: ledger.tipShareAboveFloor(group: offer.platform.prop22Group))
+        c.pace = pace(shop: offer.isShop ?? false)
+        return c
     }
 
     /// Without the driver's own deliveries the week forecast is only a generic guess, so it must not steer verdicts.
@@ -87,7 +130,12 @@ final class AppModel: ObservableObject {
         var latest: PastTrip?
         for t in Shared.loadTrips() {
             let platform: Platform = t.isUber ? .uberEats : activePlatform
-            if ledger.record(Delivery(platform: platform, trip: t, pickupCity: profile.city)) { latest = t }
+            var d = Delivery(platform: platform, trip: t, pickupCity: profile.city)
+            if let o = ledger.offer(for: t) {
+                d.shownMinutes = o.minutes
+                d.isShop = d.isShop ?? o.isShop
+            }
+            if ledger.record(d) { latest = t }
         }
         guard let t = latest else { return }
         LedgerStore.save(ledger)
@@ -150,9 +198,23 @@ final class AppModel: ObservableObject {
         handle(lines: text.lines, platform: activePlatform, now: text.at, voice: false)
         if let last { liveActivity.show(offer: last.offer, verdict: last.verdict) }
         if let o = last?.offer, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
+        refreshToday()
     }
 
     // MARK: in-app watcher (iOS 27)
+
+    /// The eye button in Control Center, on the Lock Screen and in the app.
+    func setEye(_ open: Bool) {
+        guard #available(iOS 27.0, *) else { tab = .live; return }
+        if inAppWatching {
+            (screenWatcher as? ScreenWatcher)?.setPaused(!open)
+            liveActivity.setPaused(!open)
+            eyeOpen = open
+        } else if open {
+            tab = .live
+            toggleInAppWatch()
+        }
+    }
 
     @available(iOS 27.0, *)
     func toggleInAppWatch() {
@@ -178,9 +240,11 @@ final class AppModel: ObservableObject {
         switch state {
         case .running:
             inAppWatching = true
+            eyeOpen = true
             liveActivity.start(platform: activePlatform.displayName)
         case .stopped(let error):
             inAppWatching = false
+            eyeOpen = false
             watchError = error
             liveActivity.end()
         }
@@ -189,6 +253,7 @@ final class AppModel: ObservableObject {
     func showSample() {
         showingSample = true
         ledger = DemoData.ledger(now: Date())
+        refreshToday()
     }
 
     func hideSample() {
@@ -196,6 +261,7 @@ final class AppModel: ObservableObject {
         ledger = LedgerStore.load() ?? Ledger()
         importTrips()
         writeSnapshot()
+        refreshToday()
     }
 
     /// Hands the watcher extension what it needs to give the full verdict on its own while the app sleeps.
@@ -209,7 +275,7 @@ final class AppModel: ObservableObject {
             tipShare[g] = ledger.tipShareAboveFloor(group: g)
         }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
-                                          regimeA: regimeA, tipShare: tipShare, speak: speak,
+                                          regimeA: regimeA, tipShare: tipShare, pace: ["shop": pace(shop: true), "drive": pace(shop: false)], speak: speak,
                                           profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())
         try? JSONEncoder().encode(snap).write(to: Shared.snapshotURL, options: .atomic)
     }
