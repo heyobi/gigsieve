@@ -100,12 +100,13 @@ public struct EarningsReader: Sendable {
 
         let headers = lines.indices.compactMap { i in Self.dayHeader(lower[i]).flatMap { Self.date($0, now: now, calendar: calendar) }.map { (at: i, day: $0) } }
         let filter = Self.filterDay(lower, now: now, calendar: calendar)
+        let known = days
         var r = Reading()
         // Rows between two headers share one day.
         for part in 0...headers.count {
             let from = part == 0 ? -1 : headers[part - 1].at, to = part < headers.count ? headers[part].at : lines.count
             let group = rows.filter { $0.at > from && $0.at < to }
-            let day = part > 0 ? headers[part - 1].day : filter ?? group.lazy.compactMap { self.days[$0.key] }.first
+            let day = part > 0 ? headers[part - 1].day : filter ?? group.lazy.compactMap { known[$0.key] }.first
             guard let day else { r.undated += group.count; continue }
             for row in group {
                 days[row.key] = day
