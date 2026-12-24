@@ -29,6 +29,13 @@ final class RealLayoutTests: XCTestCase {
         XCTAssertEqual(r.offer.store, "5-Corners")
     }
 
+    func testIconsReadAsLetters() {
+        XCTAssertEqual(OfferParser.withoutBranch("Q Green Fork (9th St & Pine)"), "Green Fork")
+        XCTAssertEqual(OfferParser.withoutBranch("9 5-Corners (1090 N Oak St)"), "5-Corners")
+        XCTAssertEqual(OfferParser.withoutBranch("Molly's' (Oak & Main)"), "Molly's")
+        XCTAssertEqual(OfferParser.withoutBranch("Maple Bakery"), "Maple Bakery")
+    }
+
     func testCardThatHidesThePay() {
         // Being tried in some cities. Without an amount there is no verdict, and nothing may be made up.
         XCTAssertNil(read(["Delivery", "Exclusive", "12 mins away", "3.8 mi away", "Salt House", "Main Pl & Oak Ave", "Accept"]))

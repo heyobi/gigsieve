@@ -126,13 +126,16 @@ public struct OfferParser: Sendable {
 
     /// Some Uber cards have no button: the driver taps the card. These two lines together appear nowhere else.
     static func isTapCard(_ lower: [String]) -> Bool {
-        lower.contains { $0.contains("expected tip") }
+        lower.contains { $0.contains("expected tip") || $0.contains("includes expected") }
             && lower.contains { $0.contains("total") && minutes(in: $0) != nil && miles([$0]) != nil }
     }
 
     /// "Applebee's (Main St)" and "7-Eleven (1090 N Oak St)": the branch in brackets is not part of the name.
     static func withoutBranch(_ s: String) -> String {
         s.replacingOccurrences(of: #"\s*\([^)]*\)?\s*$"#, with: "", options: .regularExpression)
+            // The map pin beside the name is read as a letter, the ® after it as a quote mark.
+            .replacingOccurrences(of: #"^[Q9O0©®•°] +(?=\S{2})"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"['’®°]+$"#, with: "", options: .regularExpression)
     }
 
     static func isButton(_ l: String) -> Bool {
