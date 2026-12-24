@@ -12,13 +12,24 @@ struct WeekView: View {
                     Text("Prop 22 tracking is off (Rules tab). Turn it on if you drive in California.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach([("uber", "Uber & Uber Eats"), ("doorDash", "DoorDash")], id: \.0) { group, title in
-                    PlatformWeek(group: group, title: title)
+                if model.showingSample {
+                    Section {
+                        Label("Sample data, not your earnings", systemImage: "info.circle")
+                        Button("Hide sample data") { model.hideSample() }
+                    }
+                } else if model.ledger.deliveries.isEmpty {
+                    Section {
+                        Text("No deliveries recorded yet. Importing your earnings is not built yet, so this screen stays empty and Prop 22 does not affect verdicts.")
+                            .foregroundStyle(.secondary)
+                        Button("Show sample data") { model.showSample() }
+                    }
                 }
+                if !model.ledger.deliveries.isEmpty { ForEach([("uber", "Uber & Uber Eats"), ("doorDash", "DoorDash")], id: \.0) { group, title in
+                    PlatformWeek(group: group, title: title)
+                } }
                 Section {
                     Text("Floor = engaged hours × 120% of the pickup city's minimum wage + engaged miles × $0.37 (2026). Tips don't count toward it. Gigsieve never suggests stretching a delivery: estimates use the app's expected times.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Button("Reset sample data") { model.resetDemoData() }.font(.footnote)
                 } header: { Text("How this works") }
             }
             .navigationTitle("This week")

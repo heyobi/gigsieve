@@ -12,7 +12,7 @@ enum ShotsTour {
             await step("0-consent")
             model.consented = true
             model.speak = false
-            model.resetDemoData()
+            model.showSample()
             model.plan = .free
             model.tab = .live
             model.playDemo(SampleCard.all[0])

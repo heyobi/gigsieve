@@ -4,7 +4,7 @@
 watching once. When a delivery app shows an offer card, Gigsieve reads it on the phone and says **TAKE**,
 **SKIP** or **CLOSE CALL**, judged by your own rules and your own history.
 
-> Status: early prototype (Phase 2). Not on the App Store yet.
+> Status: early prototype (Phase 2). Not on the App Store yet. Privacy: [PRIVACY.md](PRIVACY.md).
 
 ## What it does
 - **Reads offer cards on the device.** Apple's Vision text recognition reads the card about once a second, and
@@ -46,9 +46,9 @@ legal or financial advice.** Your platform's statements are the source of truth.
 | [`Gigsieve/Watch/`](Gigsieve/Watch) | The shared watch pipeline, the iOS 27 in-app ScreenCaptureKit watcher, and the Live Activity controller. |
 | [`GigsieveWidgets/`](GigsieveWidgets) | Live Activity: the latest verdict in the Dynamic Island and on the Lock Screen. |
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
-- `swift test` for OfferKit, including OCR golden tests that render each sample card and read it back.
-- A simulator build of the app, with screenshots of the demo tour.
+CI:
+- [`ios-testflight.yml`](.github/workflows/ios-testflight.yml): `swift test` for OfferKit (including OCR golden tests that render each sample card and read it back), then a signed build for TestFlight.
+- [`screenshots.yml`](.github/workflows/screenshots.yml), started by hand: the demo tour on iPhone, iPad and iPhone Duo simulators.
 
 Build locally on a Mac with Xcode 27:
 

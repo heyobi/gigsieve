@@ -2,7 +2,7 @@ import Foundation
 import OfferKit
 
 /// A believable sample week so the Week screen and the Pro model have something to show before real data exists.
-/// Clearly labelled "sample data" in the UI; replaced by the driver's own ledger as soon as they start.
+/// Shown only on request, labelled as sample data, never saved and never mixed with the driver's own ledger.
 enum DemoData {
     static func ledger(now: Date, calendar: Calendar = .current) -> Ledger {
         var l = Ledger()

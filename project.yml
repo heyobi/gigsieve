@@ -11,7 +11,7 @@ packages:
     path: OfferKit
 settings:
   base:
-    MARKETING_VERSION: 0.1.0
+    MARKETING_VERSION: 1.0.0
     CURRENT_PROJECT_VERSION: 1
     SWIFT_VERSION: "5.0"
 targets:
@@ -29,11 +29,19 @@ targets:
       properties:
         com.apple.security.application-groups: [group.com.heyobi.gigsieve]
     settings:
+      configs:
+        Release: # Profile names come from .github/workflows/ios-testflight.yml.
+          CODE_SIGN_STYLE: Manual
+          DEVELOPMENT_TEAM: U99V9TSK2X
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: $(GS_PROFILE)
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve
         PRODUCT_NAME: Gigsieve
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
       path: Gigsieve/Info.plist
       properties:
@@ -48,7 +56,8 @@ targets:
         # screen-capture: the iOS 27 in-app watcher.
         UIBackgroundModes: [audio, screen-capture]
         NSSupportsLiveActivities: true
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
   GigsieveWatcher:
@@ -67,10 +76,16 @@ targets:
       properties:
         com.apple.security.application-groups: [group.com.heyobi.gigsieve]
     settings:
+      configs:
+        Release: # Profile names come from .github/workflows/ios-testflight.yml.
+          CODE_SIGN_STYLE: Manual
+          DEVELOPMENT_TEAM: U99V9TSK2X
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: $(GS_WATCHER_PROFILE)
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve.watcher
         PRODUCT_NAME: GigsieveWatcher
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
     info:
       path: GigsieveWatcher/Info.plist
       properties:
@@ -91,10 +106,16 @@ targets:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
     settings:
+      configs:
+        Release: # Profile names come from .github/workflows/ios-testflight.yml.
+          CODE_SIGN_STYLE: Manual
+          DEVELOPMENT_TEAM: U99V9TSK2X
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: $(GS_WIDGETS_PROFILE)
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve.widgets
         PRODUCT_NAME: GigsieveWidgets
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
     info:
       path: GigsieveWidgets/Info.plist
       properties:

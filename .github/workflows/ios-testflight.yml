@@ -1,0 +1,192 @@
+name: iOS → TestFlight
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'store/**', 'docs/**', 'tools/**', 'scripts/sim-*.sh', 'scripts/icon.py', '.github/workflows/screenshots.yml', '.gitignore']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'ios-testflight' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TEAM_ID: U99V9TSK2X
+  BUNDLE_ID: com.heyobi.gigsieve
+  PROFILE_NAME: Gigsieve CI AppStore
+
+jobs:
+  offerkit:
+    name: OfferKit tests + OCR golden images
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: swift test (parser, value model, ledger, regime, cost gate, Vision OCR on synthetic cards)
+        run: |
+          set -o pipefail
+          cd OfferKit
+          OCR_ARTIFACTS="$GITHUB_WORKSPACE/ocr" swift test 2>&1 | tee ../swift-test.log | tail -n 60
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-golden
+          path: |
+            ocr/
+            swift-test.log
+
+  prepare:
+    name: Check App Store Connect
+    needs: offerkit
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build_number: ${{ steps.build.outputs.build_number }}
+    env:
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Check required secrets
+        env:
+          C: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P: ${{ secrets.P12_PASSWORD }}
+          K: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          missing=""
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY C P K; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing (see README)"; exit 1; fi
+      - name: Ensure bundle ID and app record
+        id: app
+        run: |
+          node scripts/asc.cjs ensure-ids com.heyobi.gigsieve+groups com.heyobi.gigsieve.watcher+groups com.heyobi.gigsieve.widgets
+          node scripts/asc.cjs ensure-app
+      - name: Next build number
+        id: build
+        run: node scripts/asc.cjs next-build-number "${{ steps.app.outputs.app_id }}" "${{ github.run_number }}"
+
+  build:
+    name: Build & upload to TestFlight
+    needs: prepare
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Generate Xcode project
+        run: brew install xcodegen && xcodegen generate
+
+      - name: Install Apple Distribution certificate
+        id: cert
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          node -e "
+            let raw = (process.env.BUILD_CERTIFICATE_BASE64 || '').trim();
+            raw = raw.replace(/^BUILD_CERTIFICATE_BASE64\s*=\s*/i, '').replace(/^[\"']|[\"']$/g, '').replace(/\s+/g, '');
+            require('fs').writeFileSync(process.argv[1], Buffer.from(raw, 'base64'));
+          " "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          CLEAN_PASS=$(printf '%s' "$P12_PASSWORD" | tr -d '\r\n')
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$CLEAN_PASS" -f pkcs12 -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+          SERIAL=$(security find-certificate -a -c "Apple Distribution" -p "$KEYCHAIN_PATH" | openssl x509 -noout -serial | cut -d= -f2)
+          echo "serial=$SERIAL" >> "$GITHUB_OUTPUT"
+
+      - name: Create / fetch provisioning profile
+        id: profile
+        run: node scripts/asc.cjs profile "${{ steps.cert.outputs.serial }}" "$PROFILE_NAME"
+      - name: Watcher extension profile
+        id: watcher
+        env: { BUNDLE_ID: com.heyobi.gigsieve.watcher }
+        run: node scripts/asc.cjs profile "${{ steps.cert.outputs.serial }}" "Gigsieve Watcher CI AppStore"
+      - name: Widgets extension profile
+        id: widgets
+        env: { BUNDLE_ID: com.heyobi.gigsieve.widgets }
+        run: node scripts/asc.cjs profile "${{ steps.cert.outputs.serial }}" "Gigsieve Widgets CI AppStore"
+
+      - name: Archive
+        env:
+          PROFILE: ${{ steps.profile.outputs.profile_name }}
+          WATCHER: ${{ steps.watcher.outputs.profile_name }}
+          WIDGETS: ${{ steps.widgets.outputs.profile_name }}
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Gigsieve.xcodeproj \
+            -scheme Gigsieve \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Gigsieve.xcarchive \
+            GS_PROFILE="$PROFILE" GS_WATCHER_PROFILE="$WATCHER" GS_WIDGETS_PROFILE="$WIDGETS" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" > archive.log 2>&1 \
+            || { grep -E "error:" archive.log | sort -u | head -n 60; tail -n 30 archive.log; exit 1; }
+          tail -n 3 archive.log
+
+      - name: Export signed IPA
+        env:
+          PROFILE: ${{ steps.profile.outputs.profile_name }}
+          WATCHER: ${{ steps.watcher.outputs.profile_name }}
+          WIDGETS: ${{ steps.widgets.outputs.profile_name }}
+        run: |
+          set -o pipefail
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key><string>${PROFILE}</string>
+              <key>${BUNDLE_ID}.watcher</key><string>${WATCHER}</string>
+              <key>${BUNDLE_ID}.widgets</key><string>${WIDGETS}</string>
+            </dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/Gigsieve.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/ipa | tail -n 60
+          ls -lh build/ipa/
+
+      - name: Upload to App Store Connect (TestFlight)
+        run: |
+          node -e "
+            const fs = require('fs'), path = require('path'), os = require('os');
+            let raw = (process.env.ASC_PRIVATE_KEY || '').trim().replace(/^[\"']|[\"']$/g, '');
+            raw = raw.replace(/\\\\n/g, '\n').trim() + '\n';
+            const d = path.join(os.homedir(), '.appstoreconnect', 'private_keys');
+            fs.mkdirSync(d, { recursive: true });
+            fs.writeFileSync(path.join(d, 'AuthKey_' + process.env.ASC_KEY_ID + '.p8'), raw);
+          "
+          IPA_PATH=$(find build/ipa -name "*.ipa" | head -n 1)
+          xcrun altool --upload-app -f "$IPA_PATH" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --show-progress
+          echo "### Build $BUILD_NUMBER uploaded to App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+          rm -rf ~/.appstoreconnect/private_keys

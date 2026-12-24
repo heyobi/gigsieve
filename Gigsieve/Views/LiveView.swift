@@ -7,13 +7,20 @@ struct LiveView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    VerdictCard()
-                    WatchCard()
-                    DemoStrip()
+            GeometryReader { geo in
+                ScrollView {
+                    // iPad and the open iPhone Duo: two columns, so no wide empty margins.
+                    if geo.size.width >= 700 {
+                        HStack(alignment: .top, spacing: 18) {
+                            VStack(spacing: 18) { VerdictCard(); WatchCard() }
+                            DemoStrip()
+                        }
+                        .padding()
+                    } else {
+                        VStack(spacing: 18) { VerdictCard(); WatchCard(); DemoStrip() }
+                            .padding()
+                    }
                 }
-                .padding()
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Gigsieve")

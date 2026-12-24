@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     @Published var speak: Bool { didSet { defaults.set(speak, forKey: "speak"); writeSnapshot() } }
 
     @Published private(set) var ledger = Ledger()
+    /// Made-up history shown on request. Kept in memory only and dropped as soon as watching starts.
+    @Published private(set) var showingSample = false
     @Published private(set) var last: (offer: Offer, verdict: Verdict, lines: [String])?
     @Published private(set) var demoCard: SampleCard?
     @Published private(set) var demoBusy = false
@@ -43,7 +45,7 @@ final class AppModel: ObservableObject {
         weeklyHoursGoal = d.object(forKey: "weeklyHours") as? Double ?? 30
         activePlatform = Platform(rawValue: d.string(forKey: "platform") ?? "") ?? .uberEats
         speak = d.object(forKey: "speak") as? Bool ?? true
-        ledger = LedgerStore.load() ?? DemoData.ledger(now: Date())
+        ledger = LedgerStore.load() ?? Ledger()
         bridge = WatcherBridge { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } }
         writeSnapshot()
     }
@@ -61,9 +63,12 @@ final class AppModel: ObservableObject {
         let perHour = opp.perHour(weekday: cal.component(.weekday, from: now), hour: cal.component(.hour, from: now))
         let regime = regime(for: offer.platform.prop22Group, now: now)
         return MarketContext(opportunityPerHour: perHour,
-                             regimeAProbability: profile.prop22 ? regime.probabilityRegimeA : 0,
+                             regimeAProbability: prop22Known ? regime.probabilityRegimeA : 0,
                              tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store))
     }
+
+    /// Without the driver's own deliveries the week forecast is only a generic guess, so it must not steer verdicts.
+    private var prop22Known: Bool { profile.prop22 && !ledger.deliveries.isEmpty }
 
     func regime(for group: String, now: Date = Date()) -> RegimeForecast.Result {
         let week = ledger.weekTotals(group: group, weekOf: now)
@@ -99,6 +104,7 @@ final class AppModel: ObservableObject {
 
     private func handleWatcher(_ text: Shared.OfferText) {
         watching = true
+        if showingSample { hideSample() }
         // The watcher already spoke the verdict; the app only shows it and records the offer.
         handle(lines: text.lines, platform: activePlatform, now: text.at, voice: false)
         if let last { liveActivity.show(offer: last.offer, verdict: last.verdict) }
@@ -111,7 +117,11 @@ final class AppModel: ObservableObject {
     func toggleInAppWatch() {
         watchError = nil
         let watcher = (screenWatcher as? ScreenWatcher) ?? makeWatcher()
-        if inAppWatching { watcher.stop() } else { writeSnapshot(); watcher.start() }
+        if inAppWatching { watcher.stop() } else {
+            if showingSample { hideSample() }
+            writeSnapshot()
+            watcher.start()
+        }
     }
 
     @available(iOS 27.0, *)
@@ -135,18 +145,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func resetDemoData() {
+    func showSample() {
+        showingSample = true
         ledger = DemoData.ledger(now: Date())
-        LedgerStore.save(ledger)
+    }
+
+    func hideSample() {
+        showingSample = false
+        ledger = LedgerStore.load() ?? Ledger()
         writeSnapshot()
     }
 
     /// Hands the watcher extension what it needs to give the full verdict on its own while the app sleeps.
     func writeSnapshot() {
+        guard !showingSample else { return }
         let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
         let grid = (0...7).map { wd in (0..<24).map { h in wd == 0 ? 0 : opp.perHour(weekday: wd, hour: h) } }
         var regimeA: [String: Double] = [:]
-        for g in ["uber", "doorDash", "instacart", "grubhub"] { regimeA[g] = regime(for: g).probabilityRegimeA }
+        for g in ["uber", "doorDash", "instacart", "grubhub"] { regimeA[g] = prop22Known ? regime(for: g).probabilityRegimeA : 0 }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
                                           regimeA: regimeA, speak: speak,
                                           profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())

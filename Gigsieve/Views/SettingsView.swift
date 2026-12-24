@@ -84,6 +84,7 @@ struct ConsentView: View {
             .tint(Theme.accent)
         }
         .padding(28)
+        .frame(maxWidth: 620)
     }
 }
 
