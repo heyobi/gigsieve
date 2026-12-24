@@ -314,7 +314,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.watcherChanged(state) }
         }
         w.onPlatform = { [weak self] p in Task { @MainActor in self?.sensed(p) } }
-        w.onHint = { [weak self] t in Task { @MainActor in self?.liveActivity.note(t) } }
+        w.onHint = { [weak self] t in Task { @MainActor in self?.liveActivity.note(t, for: 45) } }
+        w.onList = { [weak self] marks, note in Task { @MainActor in self?.liveActivity.showList(marks, note: note) } }
         screenWatcher = w
         return w
     }

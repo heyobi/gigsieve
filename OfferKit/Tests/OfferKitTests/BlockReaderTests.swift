@@ -3,6 +3,20 @@ import XCTest
 
 /// Invented stations and amounts; `testListWithNameAboveTimeAndPay` follows the real page's order of lines.
 final class BlockReaderTests: XCTestCase {
+    func testListSummaryForAShortBlockUnderTheGoal() {
+        let page = ["Instant offer map", "You're offline", "Filter", "0 of 1 offer", "Orders (Any)", "Stations (4)", "Length (2)",
+                    "We don't have any offers that match your filters. To see more", "offers, try changing your filters.", "Show other offers",
+                    "Friday, 12/4", "Hillview (ABC1) - Amazon Now", "19:00 - 19:30", "$15.50", "30 min", "+ tips", "Refresh"]
+        let b = BlockReader.blocks(page)
+        XCTAssertEqual(b.count, 1)
+        XCTAssertEqual(b.first?.minutes, 30); XCTAssertEqual(b.first?.pay, 15.50)
+        XCTAssertEqual(BlockReader.summary(b, profile: DriverProfile()), "Best: $15.50, about $18 an hour. Your goal is $20.")
+        let more = b + [Block(pay: 50, minutes: 180), Block(pay: 110, minutes: 210)]
+        XCTAssertEqual(BlockReader.verdicts(more, profile: DriverProfile()), [.close, .skip, .take], "in the order of the screen")
+        XCTAssertNil(BlockReader.summary([], profile: DriverProfile()))
+        XCTAssertEqual(AppSense.platform(["0 of 1 offer", "stations (4)"]), .amazonFlex)
+    }
+
     func testListWithNameAboveTimeAndPay() {
         let page = ["13:05", "Offers", "Instant offer map", "You're offline", "Filter", "0 of 2 offers", "Orders (Any)", "Stations (3)",
                     "Show other offers", "Friday, 1/8", "Northtown CA (NXT1) - Same-Day", "13:45 - 14:45", "$28.00", "1 hr", "+ tips",
@@ -24,7 +38,9 @@ final class BlockReaderTests: XCTestCase {
         XCTAssertTrue(BlockReader.isDetails(details))
         var w = BlockWatcher()
         XCTAssertTrue(w.opened(b[0], at: Date()))
-        XCTAssertFalse(w.opened(b[0], at: Date()), "one answer per block")
+        XCTAssertFalse(w.opened(b[0], at: Date()), "one answer while the page is open")
+        XCTAssertNil(w.best([Block(pay: 40, minutes: 180)], profile: DriverProfile(), at: Date()))
+        XCTAssertTrue(w.opened(b[0], at: Date()), "opened again from the list")
         // A block already on the driver's schedule is not an offer.
         XCTAssertTrue(BlockReader.blocks(["TODAY", "Start", "Pay", "15:45", "$110.00", "End by", "19:15", "Station location",
                                           "Harborside (HXT2) - Parcels", "Schedule"]).isEmpty)

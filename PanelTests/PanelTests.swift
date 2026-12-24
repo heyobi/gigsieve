@@ -9,7 +9,7 @@ final class PanelTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         // The button tests need a quiet panel: an offer arriving would open it by itself.
-        app.launchArguments = name.contains("Offer") ? ["-fakewatch"] : ["-fakewatch", "-lateoffer"]
+        app.launchArguments = name.contains("FlexList") ? ["-fakewatch", "-flexlist"] : name.contains("Offer") ? ["-fakewatch"] : ["-fakewatch", "-lateoffer"]
         app.launch()
         XCTAssertTrue(app.buttons["Close the eye"].waitForExistence(timeout: 20), "the session did not start")
         XCUIDevice.shared.press(.home)
@@ -33,7 +33,8 @@ final class PanelTests: XCTestCase {
         shot("1-panel-open")
         XCTAssertTrue(stop.waitForExistence(timeout: 5), springboard.debugDescription)
         stop.tap()
-        sleep(3)
+        // The CI simulator needs up to ten seconds to start an app's button action.
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 25), "the panel stayed")
         shot("2-after-stop")
         XCTAssertFalse(stop.exists)
         holdIsland()
@@ -47,12 +48,12 @@ final class PanelTests: XCTestCase {
         let close = springboard.buttons["Close the eye"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), springboard.debugDescription)
         close.tap()
-        XCTAssertTrue(springboard.buttons["Open the eye"].waitForExistence(timeout: 5))
+        XCTAssertTrue(springboard.buttons["Open the eye"].waitForExistence(timeout: 25))
         shot("1-eye-closed")
         let uber = springboard.buttons["Reading Uber Eats. Switch delivery app"]
         XCTAssertTrue(uber.exists, springboard.debugDescription)
         uber.tap()
-        XCTAssertTrue(springboard.buttons["Reading Amazon Flex. Switch delivery app"].waitForExistence(timeout: 5))
+        XCTAssertTrue(springboard.buttons["Reading Amazon Flex. Switch delivery app"].waitForExistence(timeout: 25))
         shot("2-flex")
         XCTAssertNotEqual(app.state, .runningForeground)
     }
@@ -62,6 +63,15 @@ final class PanelTests: XCTestCase {
         let seen = word.waitForExistence(timeout: 20)
         shot("1-offer")
         XCTAssertTrue(seen, springboard.debugDescription)
+    }
+
+    /// The page itself switches the app to Amazon Flex, and the list shows one mark per block.
+    func testFlexListShowsAMarkPerBlock() {
+        XCTAssertTrue(springboard.staticTexts["TAKE"].waitForExistence(timeout: 20), springboard.debugDescription)
+        shot("1-list")
+        XCTAssertTrue(springboard.descendants(matching: .any)["1 skip, 2 skip, 3 take"].waitForExistence(timeout: 5), springboard.debugDescription)
+        sleep(7)
+        shot("2-small-island")
     }
 
     func testClosingTheAppRemovesThePanel() {

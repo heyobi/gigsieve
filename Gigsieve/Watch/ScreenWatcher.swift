@@ -21,6 +21,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     private let onState: (WatchState) -> Void
     var onPlatform: (Platform) -> Void = { _ in }
     var onHint: (String) -> Void = { _ in }
+    var onList: ([Verdict.Kind], String) -> Void = { _, _ in }
     private let frames = DispatchQueue(label: "gigsieve.watch.frames", qos: .userInitiated)
     private var stream: SCStream?
     private var pipeline: WatchPipeline?
@@ -82,6 +83,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
             let p = WatchPipeline(source: .inApp, fast: false)
             p.onPlatform = onPlatform
             p.onHint = onHint
+            p.onList = onList
             p.setOwnScreen(UIApplication.shared.applicationState != .background)
             pipeline = p
             stream = s
@@ -136,6 +138,7 @@ final class ScreenWatcher {
     private let onState: (WatchState) -> Void
     var onPlatform: (Platform) -> Void = { _ in }
     var onHint: (String) -> Void = { _ in }
+    var onList: ([Verdict.Kind], String) -> Void = { _, _ in }
     private var pipeline: WatchPipeline?
     private var feed: Task<Void, Never>?
     private var background = UIBackgroundTaskIdentifier.invalid
@@ -151,12 +154,14 @@ final class ScreenWatcher {
         let p = WatchPipeline(source: .inApp, fast: false)
         p.onPlatform = onPlatform
         p.onHint = onHint
+        p.onList = onList
         pipeline = p
         // Stands in for the screen-capture background mode: about 30 seconds in the background.
         background = UIApplication.shared.beginBackgroundTask(withName: "fakewatch")
         onState(.running)
         feed = Task.detached {
-            let map = Self.buffer(CardRenderer.screen(nil)), offer = Self.buffer(CardRenderer.screen(SampleCard.all[0]))
+            let list = ProcessInfo.processInfo.arguments.contains("-flexlist")
+            let map = Self.buffer(CardRenderer.screen(nil)), offer = Self.buffer(CardRenderer.screen(list ? SampleCard.flexList : SampleCard.all[0]))
             let t0 = Date(), quiet: TimeInterval = ProcessInfo.processInfo.arguments.contains("-lateoffer") ? 300 : 8
             while !Task.isCancelled {
                 if let b = Date().timeIntervalSince(t0) < quiet ? map : offer { p.process(b, orientation: .up) }

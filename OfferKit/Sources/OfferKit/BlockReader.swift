@@ -54,6 +54,19 @@ public enum BlockReader {
         }
     }
 
+    /// The answer for each block, in the order of the screen.
+    public static func verdicts(_ blocks: [Block], profile: DriverProfile) -> [Verdict.Kind] {
+        blocks.map { ValueModel().decide($0.offer(at: Date()), profile: profile, context: nil).kind }
+    }
+
+    /// One line about a list: the best block and the driver's goal.
+    public static func summary(_ blocks: [Block], profile p: DriverProfile) -> String? {
+        func rate(_ b: Block) -> Double { ValueModel.blockPerHour(pay: b.pay, minutes: b.minutes, profile: p) }
+        guard let best = blocks.max(by: { rate($0) < rate($1) }) else { return nil }
+        // Rounded down, so a block just under the goal never looks as if it had reached it.
+        return String(format: "Best: $%.2f, about $%.0f an hour. Your goal is $%.0f.", best.pay, rate(best).rounded(.down), ValueModel.blockBar(p))
+    }
+
     /// "$84.00" or a tip range "$60 - $85".
     static func isPay(_ s: String) -> Bool {
         let n = OfferParser.money(in: s).count
@@ -114,13 +127,19 @@ public struct BlockWatcher: Sendable {
     private var announced: [String: Date] = [:]
     public init() {}
 
-    /// A block the driver opened: true unless it was just announced from the list.
+    private var open: (key: String, at: Date)?
+
+    /// A block the driver opened gets its answer at once, also when the list already announced it.
+    /// The same page read again within a minute stays quiet.
     public mutating func opened(_ b: Block, at now: Date) -> Bool {
-        announced = announced.filter { now.timeIntervalSince($0.value) < 600 }
-        return announced.updateValue(now, forKey: b.key) == nil
+        defer { open = (b.key, now) }
+        guard let o = open, o.key == b.key else { return true }
+        return now.timeIntervalSince(o.at) > 60
     }
 
     public mutating func best(_ blocks: [Block], profile p: DriverProfile, at now: Date) -> Block? {
+        // Back on the list: opening the block again asks again.
+        open = nil
         announced = announced.filter { now.timeIntervalSince($0.value) < 600 }
         let fresh = blocks.filter { ValueModel.blockPerHour(pay: $0.pay, minutes: $0.minutes, profile: p) >= ValueModel.blockBar(p) && announced[$0.key] == nil }
         // All of them count as told: the driver is looking at the list and hears about the best one.

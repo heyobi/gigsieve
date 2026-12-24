@@ -13,6 +13,7 @@ final class LiveActivityController {
     private var heartbeat: Task<Void, Never>?
     private(set) var paused = false
     private var platform = ""
+    private var marks: [VerdictActivity.ContentState.Kind] = []
     private var watch: Task<Void, Never>?
     private var idle: Task<Void, Never>?
     /// The driver swiped the panel away, or left the eye closed for long. No panel means not watching.
@@ -79,6 +80,7 @@ final class LiveActivityController {
 
     func setPlatform(_ name: String) {
         platform = name
+        marks = []
         reset?.cancel()
         push(paused ? .paused : .waiting)
     }
@@ -100,11 +102,24 @@ final class LiveActivityController {
         backToWaiting(after: 60)
     }
 
+    /// One mark per block on the list, without a sound: a block worth taking announces itself through `show`.
+    func showList(_ kinds: [Verdict.Kind], note text: String) {
+        marks = kinds.map { $0 == .take ? .take : $0 == .skip ? .skip : .close }
+        guard !paused else { return }
+        guard !marks.isEmpty else {
+            // The list is gone. A verdict on screen stays until its time is up.
+            if state.kind == .waiting { push(.waiting) }
+            return
+        }
+        push(.init(kind: .waiting, pay: nil, perHour: nil, reason: text))
+        backToWaiting(after: 60)
+    }
+
     /// A short message (no alert), then back to waiting.
-    func note(_ text: String) {
+    func note(_ text: String, for seconds: Double = 15) {
         guard !paused else { return }
         push(.init(kind: .waiting, pay: nil, perHour: nil, reason: text))
-        backToWaiting(after: 15)
+        backToWaiting(after: seconds)
     }
 
     func end() {
@@ -128,6 +143,7 @@ final class LiveActivityController {
     private func content(_ s: VerdictActivity.ContentState) -> ActivityContent<VerdictActivity.ContentState> {
         var s = s
         s.platform = platform
+        s.marks = marks.isEmpty || s.kind == .paused ? nil : marks
         return .init(state: s, staleDate: Date().addingTimeInterval(Self.maxAge))
     }
 
@@ -143,6 +159,7 @@ final class LiveActivityController {
         reset = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, !self.paused else { return }
+            self.marks = []
             self.push(.waiting)
         }
     }

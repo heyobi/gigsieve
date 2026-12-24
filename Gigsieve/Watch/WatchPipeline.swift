@@ -28,8 +28,11 @@ final class WatchPipeline {
     private var trips = TripReader()
     private var earnings = EarningsReader()
     private var lastUndatedHint = Date.distantPast
+    private var lastList: (marks: [Verdict.Kind], note: String) = ([], "")
     /// In the app only: the page in front belongs to another delivery app than the one selected.
     var onPlatform: ((Platform) -> Void)?
+    /// In the app only: the answers for a list of blocks and a line about it. Empty when the list is gone.
+    var onList: (([Verdict.Kind], String) -> Void)?
     /// In the app only: a short message for the panel.
     var onHint: ((String) -> Void)?
     private var blocks = BlockWatcher()
@@ -202,8 +205,14 @@ final class WatchPipeline {
         }
         if best != nil { stats.offers += 1 }
         gate.minInterval = interval
+        // Silence must not look like a fault: the panel says what is on the list even when nothing is worth a sound.
+        let list: (marks: [Verdict.Kind], note: String) = BlockReader.isDetails(lines) ? ([], "")
+            : (BlockReader.verdicts(found, profile: profile), BlockReader.summary(found, profile: profile) ?? "")
+        let changed = list != lastList
+        lastList = list
         busy = false
         lock.unlock()
+        if changed { onList?(list.marks, list.note) }
         if let best {
             speak(best.offer(at: now), on: .amazonFlex, now: now)
             let text = Shared.OfferText(lines: best.lines, at: now)

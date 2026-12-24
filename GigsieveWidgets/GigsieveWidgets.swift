@@ -32,7 +32,8 @@ struct VerdictLiveActivity: Widget {
                     Spacer()
                     Numbers(state: s)
                 }
-                Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                MarkRow(state: s)
+                Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(s.marks == nil ? 2 : 1).minimumScaleFactor(0.8)
                 PanelButtons(state: s)
             }
             .padding()
@@ -45,17 +46,65 @@ struct VerdictLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) { Numbers(state: s) }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        MarkRow(state: s)
+                        Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(s.marks == nil ? 2 : 1).minimumScaleFactor(0.8)
                         PanelButtons(state: s)
                     }
                 }
             } compactLeading: {
                 Image(systemName: s.symbol).foregroundStyle(s.color)
             } compactTrailing: {
-                Text(s.isVerdict ? s.word : "").font(.caption.weight(.heavy)).foregroundStyle(s.color)
+                CompactAnswer(state: s)
             } minimal: {
                 Image(systemName: s.symbol).foregroundStyle(s.color)
             }
+        }
+    }
+}
+
+/// The list at a glance, in the order of the screen: a cross to skip, a check to take. The shapes differ, not only the colours.
+struct MarkRow: View {
+    var state: VerdictActivity.ContentState
+    var body: some View {
+        if let marks = state.marks {
+            let shown = Array(marks.prefix(10))
+            HStack(spacing: 6) {
+                ForEach(shown.indices, id: \.self) { i in
+                    VStack(spacing: 1) {
+                        Image(systemName: shown[i].symbol).font(.title3.weight(.bold)).foregroundStyle(shown[i].color)
+                        Text("\(i + 1)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(shown.indices.map { "\($0 + 1) \(shown[$0].spoken)" }.joined(separator: ", "))
+        }
+    }
+}
+
+/// Small island: up to four marks fit. More become "✓ 3" (the third is good) or "✕ 10" (none of ten is).
+struct CompactAnswer: View {
+    var state: VerdictActivity.ContentState
+    var body: some View {
+        if let marks = state.marks {
+            if marks.count <= 4 {
+                HStack(spacing: 1) {
+                    ForEach(marks.indices, id: \.self) { i in Image(systemName: marks[i].symbol).foregroundStyle(marks[i].color) }
+                }
+                .font(.caption2.weight(.bold))
+            } else if let i = marks.firstIndex(of: .take) {
+                Label("\(i + 1)", systemImage: "checkmark").labelStyle(Tight()).foregroundStyle(.green)
+            } else {
+                Label("\(marks.count)", systemImage: "xmark").labelStyle(Tight()).foregroundStyle(.red)
+            }
+        } else {
+            Text(state.isVerdict ? state.word : "").font(.caption.weight(.heavy)).foregroundStyle(state.color)
+        }
+    }
+
+    struct Tight: LabelStyle {
+        func makeBody(configuration c: Configuration) -> some View {
+            HStack(spacing: 2) { c.icon; c.title }.font(.caption.weight(.heavy))
         }
     }
 }
@@ -123,8 +172,14 @@ extension VerdictActivity.ContentState {
         case .close: return "CLOSE"
         }
     }
+    var symbol: String { kind.symbol }
+    var color: Color { kind.color }
+}
+
+extension VerdictActivity.ContentState.Kind {
+    var spoken: String { self == .take ? "take" : self == .skip ? "skip" : "close call" }
     var symbol: String {
-        switch kind {
+        switch self {
         case .waiting: return "eye.fill"
         case .paused, .stopped: return "eye.slash.fill"
         case .take: return "checkmark.circle.fill"
@@ -133,7 +188,7 @@ extension VerdictActivity.ContentState {
         }
     }
     var color: Color {
-        switch kind {
+        switch self {
         case .waiting: return .teal
         case .paused, .stopped: return .secondary
         case .take: return .green

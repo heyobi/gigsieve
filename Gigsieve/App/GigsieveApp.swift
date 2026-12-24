@@ -55,7 +55,10 @@ struct RootView: View {
 }
 
 enum Theme {
-    static let accent = Color(red: 0.07, green: 0.42, blue: 0.45)
+    /// Lighter in dark mode, where the deep teal would sink into the black.
+    static let accent = Color(uiColor: UIColor { t in
+        t.userInterfaceStyle == .dark ? UIColor(red: 0.16, green: 0.62, blue: 0.65, alpha: 1) : UIColor(red: 0.07, green: 0.42, blue: 0.45, alpha: 1)
+    })
     static let take = Color(red: 0.12, green: 0.62, blue: 0.36)
     static let skip = Color(red: 0.82, green: 0.24, blue: 0.22)
     static let close = Color(red: 0.90, green: 0.62, blue: 0.10)

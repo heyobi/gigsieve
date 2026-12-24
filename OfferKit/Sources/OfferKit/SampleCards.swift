@@ -30,6 +30,14 @@ public struct SampleCard: Sendable, Identifiable {
         return Calendar.current.date(from: c)!
     }
 
+    /// Three blocks, only the last worth taking (PanelTests).
+    public static let flexList = SampleCard(id: "flex-list", platform: .amazonFlex, lines: [
+        .init("Instant offer map", size: 40), .init("3 of 3 offers", size: 34),
+        .init("Northtown (NXT1) - Parcels", size: 40, bold: true), .init("14:00 - 17:00", size: 36), .init("$51.00", size: 40, bold: true),
+        .init("Hillview (ABC2) - Parcels", size: 40, bold: true), .init("15:00 - 18:00", size: 36), .init("$55.50", size: 40, bold: true),
+        .init("Harborside (HXT2) - Parcels", size: 40, bold: true), .init("16:30 - 20:00", size: 36), .init("$108.00", size: 40, bold: true),
+    ], expected: .init(pay: 108, includesTip: false, minutes: 210, miles: nil, deliverByMinutes: nil, stops: 1, store: "Harborside (HXT2) - Parcels"))
+
     public static let all: [SampleCard] = [
         SampleCard(id: "good", platform: .uberEats, lines: [
             .init("Delivery", size: 34), .init("$11.75", size: 96, bold: true), .init("Includes expected tip", size: 32),
