@@ -218,6 +218,10 @@ async function crashes(publicKey, file) {
     const build = (r.included || []).find((b) => b.id === c.relationships?.build?.data?.id);
     out.push({ ...c.attributes, build: build?.attributes.version, log: log.data?.attributes.logText || log.error });
   }
+  const shots = await api('GET', `/v1/apps/${app.id}/betaFeedbackScreenshotSubmissions?limit=10&sort=-createdDate`
+    + '&fields[betaFeedbackScreenshotSubmissions]=createdDate,comment,deviceModel,osVersion').catch((e) => ({ data: [], error: e.message }));
+  for (const c of shots.data) out.push({ ...c.attributes, kind: 'feedback' });
+  console.log(`${r.data.length} crashes, ${shots.data.length} other feedback ${shots.error || ''}`);
   const key = crypto.randomBytes(32), iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', key, iv);
   const data = Buffer.concat([c.update(JSON.stringify(out)), c.final()]);
@@ -226,7 +230,6 @@ async function crashes(publicKey, file) {
     key: crypto.publicEncrypt({ key: pub, oaepHash: 'sha256' }, key).toString('base64'),
     iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64'),
   }));
-  console.log(`${out.length} reports`);
 }
 
 const [cmd, ...args] = process.argv.slice(2);
