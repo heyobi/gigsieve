@@ -228,7 +228,7 @@ public enum AppSense {
         if EarningsReader.isFlexPage(lower) || has(["instant offer map", "amazon flex", "station location"])
             || has(["stations ("]) && lower.contains(where: { $0.range(of: #"\d+ of \d+ offers"#, options: .regularExpression) != nil }) { return .amazonFlex }
         if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro", "includes expected tip", "opportunities available"]) { return .uberEats }
-        if has(["guaranteed (incl", "doordash pay", "dash now", "end dash", "customer dropoff"]) { return .doorDash }
+        if lower.contains(where: OfferParser.isGuaranteedLine) || has(["doordash pay", "dash now", "end dash", "customer dropoff"]) { return .doorDash }
         if has(["batch earnings", "available batches"]) { return .instacart }
         if has(["grubhub"]) || lower.contains("accept offer") && lower.contains("reject offer") { return .grubhub }
         return nil

@@ -44,7 +44,7 @@ public struct OfferParser: Sendable {
         var best: (score: Int, value: Double, index: Int)?
         for (i, line) in lines.enumerated() {
             let l = lower[i]
-            for v in Self.money(in: line) {
+            for v in Self.withTip(l) ?? Self.money(in: line) {
                 var s = 0
                 if Self.isMostlyMoney(line) { s += 3 }
                 if Self.totalWords.contains(where: { l.contains($0) }) { s += 2 }
@@ -80,10 +80,14 @@ public struct OfferParser: Sendable {
                 && l.range(of: digits, options: .regularExpression) == nil
                 && l.count >= 3 && l.count <= 40
                 && !Self.totalWords.contains(where: { l.hasPrefix($0) })
-                && !l.contains("tip")
+                && !l.contains("tip") && !l.contains("incl") && !l.contains("uaranteed") && !l.contains("pickup")
         }
         let order = Array(lines.indices.dropFirst(pay.index + 1)) + Array(lines.indices.prefix(pay.index))
-        let store: String? = order.first(where: isStoreLike).map { i in
+        // Two layouts name the store in a fixed place: above "Customer dropoff", or above its street address.
+        let above = lower.indices.dropFirst().first { lower[$0].hasPrefix("customer drop") }
+            ?? (order.prefix(lines.count - pay.index - 1).contains(where: isStoreLike) ? nil
+                : lower.indices.dropFirst().first { lower[$0].range(of: #"^\d{2,6} [a-z]"#, options: .regularExpression) != nil && Self.miles([lower[$0]]) == nil && isStoreLike($0 - 1) })
+        let store: String? = (above.map { $0 - 1 }.flatMap { isStoreLike($0) ? $0 : nil } ?? order.first(where: isStoreLike)).map { i in
             var s = lines[i]
             for p in ["Pickup:", "Pick up:", "From "] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
             return Self.withoutBranch(s).trimmingCharacters(in: .whitespaces)
@@ -98,9 +102,9 @@ public struct OfferParser: Sendable {
 
         var offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
                           miles: miles, stops: stops, store: store, deliverByMinutes: deliverBy, seenAt: now)
-        if lower.contains(where: Self.isShopLine) {
+        if lower.contains(where: { Self.isShopLine($0) || $0.contains("batch earnings") }) {
             offer.isShop = true
-            offer.items = lower.lazy.compactMap { Self.capture(#"(\d+) items?\b"#, $0).flatMap { Int($0[0]) } }.first
+            offer.items = lower.lazy.compactMap { Self.capture(#"(\d+) items?(?![a-z])"#, $0).flatMap { Int($0[0]) } }.first
         }
         return Result(offer: offer, confidence: min(1, confidence), hasButton: hasButton)
     }
@@ -134,6 +138,19 @@ public struct OfferParser: Sendable {
     static func isTapCard(_ lower: [String]) -> Bool {
         lower.contains { $0.contains("expected tip") || $0.contains("includes expected") }
             && lower.contains { $0.contains("total") && minutes(in: $0) != nil && miles([$0]) != nil }
+            // Here the button may be out of sight or hard to read; no other page has these together.
+            || lower.contains { isGuaranteedLine($0) || $0 == "doordash pay" } && lower.contains { miles([$0]) != nil }
+                && lower.contains { $0.contains("deliver by") || minutes(in: $0) != nil }
+    }
+
+    /// "Guaranteed (incl. tips)"
+    static func isGuaranteedLine(_ l: String) -> Bool { l.contains("uaranteed") && l.contains("incl") }
+
+    /// "$8.40 batch earnings + $4 tip" is worth both together.
+    static func withTip(_ l: String) -> [Double]? {
+        guard l.range(of: #"\+\s*\$\s?[\d.]+\s*t[il1]p"#, options: .regularExpression) != nil else { return nil }
+        let m = money(in: l)
+        return m.count == 2 ? [((m[0] + m[1]) * 100).rounded() / 100] : nil
     }
 
     /// "Applebee's (Main St)" and "7-Eleven (1090 N Oak St)": the branch in brackets is not part of the name.
@@ -147,7 +164,7 @@ public struct OfferParser: Sendable {
     static func isButton(_ l: String) -> Bool {
         // Some buttons count down: "Accept 23", "Accept in 3:59".
         let s = l.replacingOccurrences(of: #"\s+(in\s+)?\d{1,3}(:\d{2})?\W*$"#, with: "", options: .regularExpression)
-        return buttons.contains(s.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
+        return l.hasPrefix("accept in ") || buttons.contains(s.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
     }
 
     /// "Shop & deliver", "Shop and pay", "1 full-service order"
@@ -193,7 +210,7 @@ public struct OfferParser: Sendable {
 
     static func miles(_ lower: [String]) -> Double? {
         func one(_ l: String) -> Double? {
-            if let m = capture(#"(\d+(?:\.\d+)?)\s*(?:mi|miles|mile)\b"#, l) { return Double(m[0]) }
+            if let m = capture(#"(\d+(?:\.\d+)?)\s*(?:mi|miles|mile|ml)\b"#, l) { return Double(m[0]) }
             if let m = capture(#"(\d+(?:\.\d+)?)\s*(?:km|kilometers)\b"#, l), let km = Double(m[0]) { return km * 0.621371 }
             return nil
         }
