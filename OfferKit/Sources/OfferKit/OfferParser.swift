@@ -134,6 +134,11 @@ public struct OfferParser: Sendable {
             || capture(#"^(\$\d+/h)$"#, l) != nil
     }
 
+    /// An accept button and money on one page, for when no offer could be made of it.
+    public static func isUnreadOffer(_ lines: [String]) -> Bool {
+        lines.contains { isButton($0.lowercased()) } && lines.contains { !money(in: $0).isEmpty }
+    }
+
     /// Some Uber cards have no button: the driver taps the card. These two lines together appear nowhere else.
     static func isTapCard(_ lower: [String]) -> Bool {
         lower.contains { $0.contains("expected tip") || $0.contains("includes expected") }

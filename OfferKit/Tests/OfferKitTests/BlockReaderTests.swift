@@ -3,6 +3,18 @@ import XCTest
 
 /// Invented stations and amounts; `testListWithNameAboveTimeAndPay` follows the real page's order of lines.
 final class BlockReaderTests: XCTestCase {
+    func testTwoOffersWithTheSamePayAreBothTold() {
+        var f = RepeatFilter()
+        let t = Date()
+        func o(_ min: Double?, _ mi: Double?) -> Offer { Offer(platform: .doorDash, pay: 4.25, minutes: min, miles: mi, store: nil, seenAt: t) }
+        XCTAssertTrue(f.isNew(o(18, 3.1), at: t))
+        XCTAssertFalse(f.isNew(o(17, 3.1), at: t.addingTimeInterval(2)), "the same card")
+        XCTAssertFalse(f.isNew(o(nil, nil), at: t.addingTimeInterval(4)), "read only in part")
+        XCTAssertTrue(f.isNew(o(18, 5.4), at: t.addingTimeInterval(20)), "another offer")
+        XCTAssertTrue(OfferParser.isUnreadOffer(["$4", "Accept"]))
+        XCTAssertFalse(OfferParser.isUnreadOffer(["Accept", "Terms of use"]))
+    }
+
     func testScrolledListWithoutItsHeading() {
         var page = ["Offers", "Saturday, 12/5"]
         let rows = [("05:15 - 08:45", "3 hr 30 min", "$88"), ("05:30 - 09:00", "3 hr 30 min", "$88"), ("06:00 - 09:00", "3 hr", "$110"),

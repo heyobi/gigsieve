@@ -29,6 +29,8 @@ final class WatchPipeline {
     private var earnings = EarningsReader()
     private var lastUndatedHint = Date.distantPast
     private var lastHeatHint = Date.distantPast
+    private var lastOfferAt = Date.distantPast
+    private var unreadable = 0
     private var lastList: (marks: [Verdict.Kind], note: String) = ([], "")
     private enum FlexPage { case other, list, block }
     private var lastPage = FlexPage.other
@@ -143,10 +145,15 @@ final class WatchPipeline {
                     self.stats.offers += 1
                     announce = parsed.offer
                 }
+                if parsed?.hasButton == true, parsed?.confidence ?? 0 >= 0.6 { self.lastOfferAt = now; self.unreadable = 0 }
+                // An offer that cannot be read must not pass in silence: say so, once it is clear it is no half-drawn card.
+                self.unreadable = now.timeIntervalSince(self.lastOfferAt) > 30 && OfferParser.isUnreadOffer(lines) ? self.unreadable + 1 : 0
+                let tell = self.unreadable == 2
                 trip = self.trips.feed(lines, at: now)
                 self.busy = false
                 self.lock.unlock()
                 if let trip { Shared.handOver([.trip(trip)]) }
+                if tell { self.onHint?("An offer is open, but I can't read it. This one is yours to judge.") }
                 if let offer = announce {
                     let text = Shared.OfferText(lines: lines, at: now)
                     Shared.handOver(text)
