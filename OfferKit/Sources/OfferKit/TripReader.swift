@@ -57,8 +57,15 @@ public struct TripReader: Sendable {
         var trip = PastTrip(completedAt: date, total: total, minutes: minutes, miles: miles,
                             isUber: lower.contains { $0.contains("uber") })
         trip.expected = lines.first { $0.lowercased().contains("expected to earn") }.flatMap { OfferParser.money(in: $0).first }
+            ?? Self.estimate(lines)
         if lower.contains(where: OfferParser.isShopLine) { trip.isShop = true }
         return trip
+    }
+
+    /// "The estimate for this trip, including / any upfront tip, was $7.14."
+    static func estimate(_ lines: [String]) -> Double? {
+        guard let i = lines.firstIndex(where: { $0.lowercased().contains("estimate for this trip") }) else { return nil }
+        return lines[i...].prefix(3).lazy.compactMap { OfferParser.money(in: $0).first }.first
     }
 
     /// "Dec 22, 2026 • 2:35 PM"

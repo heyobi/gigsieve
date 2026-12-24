@@ -1,0 +1,26 @@
+name: Reader check
+
+# Tries the on-device text reader on pictures from the web. They are fetched for this run only and never stored here.
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'Space-separated picture addresses'
+        required: true
+
+jobs:
+  read:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the pictures
+        env: { URLS: '${{ inputs.urls }}' }
+        run: |
+          set -f; mkdir pictures; n=1
+          for u in $URLS; do
+            curl -sSL --proto '=https' --max-time 25 --max-filesize 8000000 -A "Mozilla/5.0" -o "pictures/$(printf %02d $n)" -- "$u" || true
+            n=$((n+1))
+          done
+          set -o pipefail
+          cd OfferKit && PICTURES="$PWD/../pictures" swift test --filter RealLayoutTests 2>&1 | grep -E "PICTURE|error|passed|failed"

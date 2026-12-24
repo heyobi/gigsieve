@@ -10,7 +10,7 @@ public struct OfferParser: Sendable {
         public var offer: Offer
         /// 0...1, how sure the parser is that this screen is an offer card.
         public var confidence: Double
-        /// The card's own Accept/Match button was read. Without it, dollars and minutes may be the day's earnings plus navigation.
+        /// The card's own Accept/Match button was read, or it is the kind of card that is tapped as a whole. Without it, dollars and minutes may be the day's earnings plus navigation.
         public var hasButton: Bool
     }
 
@@ -20,7 +20,7 @@ public struct OfferParser: Sendable {
     private static let totalWords = ["incl", "includes", "including", "guaranteed", "total", "est", "estimated"]
     private static let noiseWords: Set<String> = [
         "accept", "match", "decline", "reject", "delivery", "deliveries", "exclusive", "request", "new request",
-        "offer", "new offer", "order", "orders", "pickup", "pick up", "drop off", "dropoff", "tap to accept",
+        "offer", "new offer", "batched delivery", "order", "orders", "pickup", "pick up", "drop off", "dropoff", "tap to accept",
         "swipe to accept", "includes expected tip", "incl. expected tip", "total", "shop & deliver", "shop and deliver",
         "deliver by", "guaranteed", "details", "see details", "close", "back",
     ]
@@ -69,8 +69,12 @@ public struct OfferParser: Sendable {
             var l = lower[i]
             for p in ["pickup:", "pick up:", "from "] where l.hasPrefix(p) { l = String(l.dropFirst(p.count)) }
             l = l.trimmingCharacters(in: .whitespaces)
+            // Only a line with a branch in brackets may hold digits: "7-Eleven (1090 N Oak St)".
+            let name = Self.withoutBranch(l)
+            let digits = name == l ? "[0-9$]" : "[$]|^[0-9]+$"
+            l = name
             return !Self.noiseWords.contains(l)
-                && l.range(of: "[0-9$]", options: .regularExpression) == nil
+                && l.range(of: digits, options: .regularExpression) == nil
                 && l.count >= 3 && l.count <= 40
                 && !Self.totalWords.contains(where: { l.hasPrefix($0) })
                 && !l.contains("tip")
@@ -79,13 +83,13 @@ public struct OfferParser: Sendable {
         let store: String? = order.first(where: isStoreLike).map { i in
             var s = lines[i]
             for p in ["Pickup:", "Pick up:", "From "] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
-            return s.trimmingCharacters(in: .whitespaces)
+            return Self.withoutBranch(s).trimmingCharacters(in: .whitespaces)
         }
 
         var confidence = 0.4
         if minutes != nil || deliverBy != nil { confidence += 0.2 }
         if miles != nil { confidence += 0.2 }
-        let hasButton = lower.contains(where: Self.isButton)
+        let hasButton = lower.contains(where: Self.isButton) || Self.isTapCard(lower)
         if hasButton { confidence += 0.2 }
         guard miles != nil || minutes != nil || deliverBy != nil else { return nil }
 
@@ -118,6 +122,17 @@ public struct OfferParser: Sendable {
                      "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $"]
         return marks.contains { l.contains($0) } || l.contains("hour") && l.hasSuffix(" block")
             || capture(#"^(\$\d+/h)$"#, l) != nil
+    }
+
+    /// Some Uber cards have no button: the driver taps the card. These two lines together appear nowhere else.
+    static func isTapCard(_ lower: [String]) -> Bool {
+        lower.contains { $0.contains("expected tip") }
+            && lower.contains { $0.contains("total") && minutes(in: $0) != nil && miles([$0]) != nil }
+    }
+
+    /// "Applebee's (Main St)" and "7-Eleven (1090 N Oak St)": the branch in brackets is not part of the name.
+    static func withoutBranch(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\s*\([^)]*\)?\s*$"#, with: "", options: .regularExpression)
     }
 
     static func isButton(_ l: String) -> Bool {
@@ -166,7 +181,9 @@ public struct OfferParser: Sendable {
     }
 
     static func stops(in l: String) -> Int? {
-        if let m = capture(#"(\d+)\s*(?:orders|deliveries|stops|drop-offs|dropoffs)\b"#, l) { return Int(m[0]) }
+        if let m = capture(#"\bdeliver(?:y|ies) \((\d)\)"#, l) { return Int(m[0]) }
+        if l.contains("batched delivery") { return 2 }
+        if let m = capture(#"(\d+)\s*(?:orders|deliveries|drop-offs|dropoffs)\b"#, l) { return Int(m[0]) }
         return nil
     }
 
