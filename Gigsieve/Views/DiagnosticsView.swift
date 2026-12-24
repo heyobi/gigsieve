@@ -26,6 +26,7 @@ struct DiagnosticsView: View {
                 Section("Phone") {
                     row("Memory now", String(format: "%.0f MB", s.memoryMB))
                     row("Memory peak", String(format: "%.0f MB", s.memoryPeakMB))
+                    if let h = s.hottest { row("Phone got", ["normal", "warm", "hot", "very hot"][min(max(h, 0), 3)]) }
                     row("Battery per hour, whole phone", s.batteryPerHour.map { $0 <= 0 ? "Charging" : String(format: "%.0f%%", $0) } ?? "after 10 minutes")
                     row("Time spent reading", String(format: "%.1f%%", s.readingShare * 100))
                 }

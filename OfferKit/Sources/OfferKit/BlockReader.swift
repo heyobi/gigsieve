@@ -67,6 +67,14 @@ public enum BlockReader {
         return String(format: "Best: $%.2f, about $%.0f an hour. Your goal is $%.0f.", best.pay, rate(best).rounded(.down), ValueModel.blockBar(p))
     }
 
+    /// Cheap first look: is this the list or the page of a block, and not the map or a message?
+    public static func looksLikeOffers(_ raw: [String]) -> Bool {
+        raw.contains { s in
+            let l = s.lowercased()
+            return isPay(s) || windowMinutes(s) != nil || l == "refresh" || l.contains("offer")
+        }
+    }
+
     /// "$84.00" or a tip range "$60 - $85".
     static func isPay(_ s: String) -> Bool {
         let n = OfferParser.money(in: s).count

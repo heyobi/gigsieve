@@ -28,6 +28,7 @@ final class WatchPipeline {
     private var trips = TripReader()
     private var earnings = EarningsReader()
     private var lastUndatedHint = Date.distantPast
+    private var lastHeatHint = Date.distantPast
     private var lastList: (marks: [Verdict.Kind], note: String) = ([], "")
     /// In the app only: the page in front belongs to another delivery app than the one selected.
     var onPlatform: ((Platform) -> Void)?
@@ -71,19 +72,26 @@ final class WatchPipeline {
         lock.unlock()
     }
 
-    /// An offer stays up for many seconds, so looking a little less often on a busy screen costs nothing but saves battery.
     private var interval: TimeInterval {
         let p = ProcessInfo.processInfo
-        // Good blocks go in seconds, and the driver only has the list open for a while.
-        if readingBlocks || readingEarnings { return 0.4 }
-        if p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical { return 2.5 }
-        return misses >= 10 ? baseInterval * 1.6 : baseInterval
+        let heat: ReadingPace.Heat = switch p.thermalState {
+        case .nominal: .cool
+        case .fair: .warm
+        case .serious: .hot
+        case .critical: .tooHot
+        @unknown default: .warm
+        }
+        return ReadingPace.interval(base: baseInterval, list: readingBlocks || readingEarnings, misses: misses,
+                                    lowPower: p.isLowPowerModeEnabled, heat: heat)
     }
 
     /// Call from the capture callback. Cheap when nothing changed: one 64×128 luma thumbnail.
     func process(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, now: Date = Date()) {
         lock.lock()
         guard !paused, !ownScreen, !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
+        let hot = ProcessInfo.processInfo.thermalState == .critical && now.timeIntervalSince(lastHeatHint) > 300
+        if hot { lastHeatHint = now }
+        defer { if hot { onHint?("Your phone is very hot. Reading slowly until it cools down.") } }
         stats.framesLooked += 1
         guard let sig = Self.signature(pixels), let band = gate.check(sig, at: now) else {
             lock.unlock(); writeStats(); return
@@ -184,8 +192,24 @@ final class WatchPipeline {
                               sensed: Platform?, band: ClosedRange<Double>, now: Date, started: Date) -> Bool {
         let snap = Self.snapshot()
         let flex = (sensed?.rawValue ?? snap?.platform) == Platform.amazonFlex.rawValue
-        lock.lock(); readingBlocks = flex; lock.unlock()
-        guard flex, let snap else { return false }
+        guard flex, let snap else {
+            lock.lock(); readingBlocks = false; lock.unlock()
+            return false
+        }
+        // Most of a Flex shift is a moving map. Only something that looks like offers is worth the whole screen.
+        guard BlockReader.looksLikeOffers(lines) else {
+            lock.lock()
+            readingBlocks = false
+            misses += 1
+            stats.ocrRuns += 1
+            stats.ocrMillisTotal += Date().timeIntervalSince(started) * 1000
+            gate.minInterval = interval
+            busy = false
+            lock.unlock()
+            writeStats()
+            return true
+        }
+        lock.lock(); readingBlocks = true; misses = 0; lock.unlock()
         // Half a list would pair times and pay wrongly.
         if band.upperBound - band.lowerBound < 0.99 {
             lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: fast)) ?? lines
@@ -262,6 +286,7 @@ final class WatchPipeline {
         let mb = Self.footprintMB()
         stats.memoryMB = mb
         stats.memoryPeakMB = max(stats.memoryPeakMB, mb)
+        stats.hottest = max(stats.hottest ?? 0, ProcessInfo.processInfo.thermalState.rawValue)
         stats.batteryNow = Self.battery()
         stats.updatedAt = now
         let snapshot = stats

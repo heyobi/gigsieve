@@ -29,6 +29,21 @@ final class BlockReaderTests: XCTestCase {
         XCTAssertEqual(BlockReader.blocks(page.filter { $0 != "14:30 - 15:00" }).map(\.pay), [28])
     }
 
+    func testHeatAndMapsSlowTheReadingDown() {
+        func t(list: Bool = false, misses: Int = 0, low: Bool = false, _ h: ReadingPace.Heat = .cool) -> TimeInterval {
+            ReadingPace.interval(base: 1, list: list, misses: misses, lowPower: low, heat: h)
+        }
+        XCTAssertLessThan(t(list: true), 1)
+        XCTAssertGreaterThan(t(misses: 40), t(misses: 10)); XCTAssertGreaterThan(t(misses: 10), t())
+        for list in [true, false] {
+            XCTAssertLessThan(t(list: list), t(list: list, .warm)); XCTAssertLessThan(t(list: list, .warm), t(list: list, .hot))
+            XCTAssertLessThan(t(list: list, .hot), t(list: list, .tooHot))
+        }
+        XCTAssertFalse(BlockReader.looksLikeOffers(["Turn right", "Oak St", "0.3 mi", "12 min", "ETA 5:10 PM"]))
+        XCTAssertTrue(BlockReader.looksLikeOffers(["No offers available.", "Refresh"]))
+        XCTAssertTrue(BlockReader.looksLikeOffers(["15:00 - 18:00"]))
+    }
+
     func testDetailsPageAndOwnSchedule() throws {
         let details = ["Offer details", "Northtown CA (NXT1) - Same-Day", "100 Example Street, Northtown, CA, US, 90000", "Friday, 1/8",
                        "13:45 - 14:45 • (1 hr)", "$28.00 + tips", "Amazon's contribution is $28.00 for delivering", "this block.",

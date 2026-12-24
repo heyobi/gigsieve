@@ -87,3 +87,25 @@ public struct ChangeGate: Sendable {
         return sig.changedBand(from: prev) ?? (0...1)
     }
 }
+
+/// How long to wait between two looks at the screen. Reading text is what warms the phone and drains it, so heat always
+/// comes first: a slow answer is better than a hot phone in a car.
+public enum ReadingPace {
+    public enum Heat: Sendable { case cool, warm, hot, tooHot }
+
+    /// - Parameters:
+    ///   - list: a list of blocks or earnings is open, where rows change or scroll by quickly.
+    ///   - misses: looks in a row without anything of interest, such as a moving map.
+    public static func interval(base: TimeInterval, list: Bool, misses: Int, lowPower: Bool, heat: Heat) -> TimeInterval {
+        switch heat {
+        case .tooHot: return 6
+        case .hot: return list ? 1.5 : 3
+        case .cool, .warm: break
+        }
+        let saving = lowPower || heat == .warm
+        if list { return saving ? 0.9 : 0.5 }
+        if saving { return 2 }
+        // An offer card stays for ten seconds or more, so a long stretch of map can be looked at less often.
+        return misses >= 40 ? base * 2.2 : misses >= 10 ? base * 1.6 : base
+    }
+}

@@ -97,6 +97,8 @@ enum Shared {
         var offers = 0
         var memoryMB = 0.0
         var memoryPeakMB = 0.0
+        /// Warmest the phone got: 0 normal … 3 critical.
+        var hottest: Int?
 
         init(source: Source, startedAt: Date, batteryAtStart: Double?) {
             self.source = source
