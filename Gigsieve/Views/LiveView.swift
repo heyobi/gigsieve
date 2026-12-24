@@ -48,6 +48,10 @@ struct VerdictCard: View {
                     Metric(title: "minutes", value: String(format: "%.0f", last.offer.engagedMinutes))
                     if let mi = last.offer.miles { Metric(title: "miles", value: String(format: "%.1f", mi)) }
                 }
+                if let floor = last.verdict.prop22Floor {
+                    Text(String(format: "Prop 22 guarantee for this trip: about $%.2f plus tips. Paid only if your whole week ends below the guarantee.", floor))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 ForEach(last.verdict.reasons.prefix(3), id: \.self) { r in
                     Label(r, systemImage: "chevron.right.circle").font(.subheadline).foregroundStyle(.secondary)
                 }

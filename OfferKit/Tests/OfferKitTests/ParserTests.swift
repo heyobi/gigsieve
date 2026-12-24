@@ -33,6 +33,17 @@ final class ParserTests: XCTestCase {
         XCTAssertNil(parser.parse(lines: ["You're online", "Finding requests"], platform: .uberEats))
     }
 
+    /// Seen on a real phone: opening a finished trip in the history produced a verdict.
+    func testPastTripPageIsNotAnOffer() {
+        let page = ["Trip Details", "Shop and pay • Dec 3, 2026 • 2:10 PM", "$18.40",
+                    "You were expected to earn $18.90, including tip.", "Duration", "Distance", "1 hr 12 min", "14.25 mi",
+                    "Corner Market", "1 point earned"]
+        XCTAssertNil(parser.parse(lines: page, platform: .uberEats))
+        // Only part of the page may be read (the band that changed).
+        XCTAssertNil(parser.parse(lines: Array(page[1...2]) + ["1 hr 12 min"], platform: .uberEats))
+        XCTAssertNil(parser.parse(lines: ["$18.40", "Duration", "Distance", "1 hr 12 min", "14.25 mi"], platform: .uberEats))
+    }
+
     func testHoursAndKilometres() {
         XCTAssertEqual(OfferParser.minutes(in: "1 hr 5 min (16.2 mi) total"), 65)
         XCTAssertEqual(OfferParser.minutes(in: "2 h"), 120)

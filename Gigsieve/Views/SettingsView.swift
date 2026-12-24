@@ -26,6 +26,16 @@ struct SettingsView: View {
                         LabeledContent("Fuel + wear per mile", value: String(format: "$%.2f", model.profile.costPerMile))
                     }
                     Toggle("California Prop 22", isOn: $model.profile.prop22)
+                    if model.profile.prop22 {
+                        Picker("My week so far", selection: Binding(get: { model.profile.weekMode ?? .auto },
+                                                                    set: { model.profile.weekMode = $0 })) {
+                            Text("Automatic").tag(DriverProfile.WeekMode.auto)
+                            Text("Below the guarantee").tag(DriverProfile.WeekMode.below)
+                            Text("Above the guarantee").tag(DriverProfile.WeekMode.above)
+                        }
+                        Text("Used by Pro. Below: the weekly top-up is likely, so time and miles count more than the pay shown. Automatic needs your earnings history and ignores Prop 22 until then.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Picker("Pickup city", selection: Binding(get: { model.profile.city ?? "" },
                                                              set: { model.profile.city = $0.isEmpty ? nil : $0 })) {
                         Text("Los Angeles").tag("Los Angeles")

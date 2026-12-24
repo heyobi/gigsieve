@@ -19,7 +19,7 @@ struct WeekView: View {
                     }
                 } else if model.ledger.deliveries.isEmpty {
                     Section {
-                        Text("No deliveries recorded yet. Importing your earnings is not built yet, so this screen stays empty and Prop 22 does not affect verdicts.")
+                        Text("No deliveries recorded yet. Importing your earnings is not built yet, so this screen stays empty. You can tell Pro where your week stands in Rules.")
                             .foregroundStyle(.secondary)
                         Button("Show sample data") { model.showSample() }
                     }

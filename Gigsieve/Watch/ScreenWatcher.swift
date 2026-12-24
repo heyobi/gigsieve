@@ -56,10 +56,10 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     @MainActor
     private func begin(_ filter: SCContentFilter) async {
         let config = SCStreamConfiguration()
-        // Half the native pixels is plenty for offer text and keeps heat and memory down.
+        // Three quarters of the native pixels: sharper small digits than half, still light on heat and memory.
         let native = UIScreen.main.nativeBounds.size
-        config.width = Int(native.width / 2)
-        config.height = Int(native.height / 2)
+        config.width = Int(native.width * 0.75)
+        config.height = Int(native.height * 0.75)
         // iOS has no frame rate or pixel format setting: WatchPipeline skips frames and reads either format.
         do {
             let s = SCStream(filter: filter, configuration: config, delegate: self)

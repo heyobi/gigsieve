@@ -22,7 +22,8 @@ final class LiveActivityController {
         case .close: kind = .close
         }
         let state = VerdictActivity.ContentState(kind: kind, pay: offer.pay, perHour: verdict.netPerHour,
-                                                 reason: verdict.reasons.first ?? "")
+                                                 reason: verdict.reasons.first ?? "",
+                                                 prop22Floor: verdict.prop22Floor)
         // An offer is only on screen for about a minute.
         Task { await activity.update(.init(state: state, staleDate: Date().addingTimeInterval(60))) }
     }

@@ -9,6 +9,8 @@ struct VerdictActivity: ActivityAttributes {
         var pay: Double?
         var perHour: Double?
         var reason: String
+        /// Prop 22 guarantee for this trip, before tips (Pro).
+        var prop22Floor: Double?
 
         static let waiting = ContentState(kind: .waiting, pay: nil, perHour: nil, reason: "Watching for offers")
     }

@@ -32,6 +32,8 @@ public struct OfferParser: Sendable {
         guard !lines.isEmpty else { return nil }
         let lower = lines.map { $0.lowercased() }
 
+        guard !Self.isPastTrip(lower) else { return nil }
+
         // Pay: score every dollar amount and keep the best.
         var best: (score: Int, value: Double, index: Int)?
         for (i, line) in lines.enumerated() {
@@ -84,6 +86,15 @@ public struct OfferParser: Sendable {
         let offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
                           miles: miles, stops: stops, store: store, deliverByMinutes: deliverBy, seenAt: now)
         return Result(offer: offer, confidence: min(1, confidence))
+    }
+
+    /// A finished trip in the driver app's history also shows pay, time and miles, but it is not an offer.
+    static func isPastTrip(_ lower: [String]) -> Bool {
+        let phrases = ["trip details", "trip earnings", "point earned", "points earned", "you were expected to earn"]
+        if lower.contains(where: { l in phrases.contains(where: { l.contains($0) }) }) { return true }
+        // A full calendar date ("Dec 3, 2026"): offers only ever show a time.
+        if lower.contains(where: { capture(#"\b([a-z]{3,9}\.? \d{1,2}, 20\d\d)\b"#, $0) != nil }) { return true }
+        return lower.contains("duration") && lower.contains("distance")
     }
 
     // MARK: token helpers

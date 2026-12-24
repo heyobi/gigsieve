@@ -2,12 +2,16 @@ import Foundation
 
 /// What the driver tells us once (all on-device).
 public struct DriverProfile: Codable, Sendable {
+    public enum WeekMode: String, Codable, Sendable, CaseIterable { case auto, below, above }
+
     /// Fuel + wear per mile, dollars.
     public var costPerMile: Double
     /// Pickup city for the Prop 22 floor (nil = state rate).
     public var city: String?
     /// Is California Prop 22 in force where the driver works?
     public var prop22: Bool
+    /// Where the driver says this week stands against the Prop 22 floor. Nil or `.auto`: from their own history.
+    public var weekMode: WeekMode?
     /// Empty return miles as a share of trip miles (driving back to a busy area).
     public var returnShare: Double
     /// Free rules (also used as the cold-start fallback for Pro).
@@ -68,6 +72,9 @@ public struct Verdict: Equatable, Sendable {
     /// Short reasons, most important first ("$1.21/mi < $1.50").
     public var reasons: [String]
     public var usedModel: Bool
+    /// What this trip adds to the week's Prop 22 floor, before tips. It is only paid out as part of a weekly top-up,
+    /// when the whole week's non-tip pay ends below the floor.
+    public var prop22Floor: Double? = nil
 
     /// One short spoken sentence.
     public var spoken: String {
@@ -114,6 +121,16 @@ public struct ValueModel: Sendable {
                        usedModel: false)
     }
 
+    /// Chance the week ends below the floor: the driver's own answer wins; otherwise the forecast, if there is one.
+    public static func regimeAProbability(_ p: DriverProfile, forecast: Double?) -> Double {
+        guard p.prop22 else { return 0 }
+        switch p.weekMode ?? .auto {
+        case .below: return 1
+        case .above: return 0
+        case .auto: return forecast ?? 0
+        }
+    }
+
     /// Pro tier: the full value function with opportunity cost, Prop 22 regime and account metrics.
     public func verdict(_ o: Offer, profile p: DriverProfile, context c: MarketContext) -> Verdict {
         let engagedH = o.engagedMinutes / 60
@@ -143,7 +160,7 @@ public struct ValueModel: Sendable {
 
         var reasons: [(Double, String)] = []
         reasons.append((abs(now - opp), String(format: "nets $%.2f vs $%.2f expected if you wait", now, opp)))
-        if pA > 0.5 { reasons.append((pA * 3, String(format: "Prop 22 floor week (%.0f%%): time and miles count", pA * 100))) }
+        if pA > 0.5 { reasons.append((pA * 3, String(format: "Prop 22 week: about $%.0f plus tips", floorHere))) }
         if c.storeWaitMinutes >= 8 { reasons.append((c.storeWaitMinutes / 4, String(format: "store usually adds %.0f min", c.storeWaitMinutes))) }
         if c.tipRatio < 0.8, tipShown > 0 { reasons.append((tipShown - tipExpected, String(format: "tips here often drop (%.0f%% kept)", c.tipRatio * 100))) }
         if c.declineCost > 0.5 { reasons.append((c.declineCost, "acceptance rate is near your tier line")) }
@@ -151,6 +168,7 @@ public struct ValueModel: Sendable {
         let kind: Verdict.Kind = v > p.margin ? .take : (v < -p.margin ? .skip : .close)
         return Verdict(kind: kind, value: v, netPerHour: now / max(totalH, 1.0 / 60),
                        payPerMile: o.miles.map { o.pay / max($0, 0.1) },
-                       reasons: reasons.sorted { $0.0 > $1.0 }.map { $0.1 }, usedModel: true)
+                       reasons: reasons.sorted { $0.0 > $1.0 }.map { $0.1 }, usedModel: true,
+                       prop22Floor: p.prop22 ? floorHere : nil)
     }
 }

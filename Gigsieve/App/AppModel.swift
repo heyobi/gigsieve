@@ -61,14 +61,15 @@ final class AppModel: ObservableObject {
         let cal = Calendar.current
         let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
         let perHour = opp.perHour(weekday: cal.component(.weekday, from: now), hour: cal.component(.hour, from: now))
-        let regime = regime(for: offer.platform.prop22Group, now: now)
         return MarketContext(opportunityPerHour: perHour,
-                             regimeAProbability: prop22Known ? regime.probabilityRegimeA : 0,
+                             regimeAProbability: regimeAProbability(offer.platform.prop22Group, now: now),
                              tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store))
     }
 
     /// Without the driver's own deliveries the week forecast is only a generic guess, so it must not steer verdicts.
-    private var prop22Known: Bool { profile.prop22 && !ledger.deliveries.isEmpty }
+    private func regimeAProbability(_ group: String, now: Date = Date()) -> Double {
+        ValueModel.regimeAProbability(profile, forecast: ledger.deliveries.isEmpty ? nil : regime(for: group, now: now).probabilityRegimeA)
+    }
 
     func regime(for group: String, now: Date = Date()) -> RegimeForecast.Result {
         let week = ledger.weekTotals(group: group, weekOf: now)
@@ -162,7 +163,7 @@ final class AppModel: ObservableObject {
         let opp = OpportunityModel.build(from: ledger, costPerMile: profile.costPerMile)
         let grid = (0...7).map { wd in (0..<24).map { h in wd == 0 ? 0 : opp.perHour(weekday: wd, hour: h) } }
         var regimeA: [String: Double] = [:]
-        for g in ["uber", "doorDash", "instacart", "grubhub"] { regimeA[g] = prop22Known ? regime(for: g).probabilityRegimeA : 0 }
+        for g in ["uber", "doorDash", "instacart", "grubhub"] { regimeA[g] = regimeAProbability(g) }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
                                           regimeA: regimeA, speak: speak,
                                           profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())

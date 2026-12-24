@@ -49,6 +49,25 @@ final class ValueModelTests: XCTestCase {
         XCTAssertEqual(t.floor(engagedHours: 0.5, engagedMiles: 5, city: "Los Angeles"), 12.902, accuracy: 0.001)
     }
 
+    func testWeekModeOverridesTheForecast() {
+        var p = DriverProfile()
+        XCTAssertEqual(ValueModel.regimeAProbability(p, forecast: nil), 0, "no history: Prop 22 must not steer verdicts")
+        XCTAssertEqual(ValueModel.regimeAProbability(p, forecast: 0.7), 0.7)
+        p.weekMode = .below
+        XCTAssertEqual(ValueModel.regimeAProbability(p, forecast: 0.1), 1)
+        p.weekMode = .above
+        XCTAssertEqual(ValueModel.regimeAProbability(p, forecast: 0.9), 0)
+        p.weekMode = .below; p.prop22 = false
+        XCTAssertEqual(ValueModel.regimeAProbability(p, forecast: 0.9), 0)
+    }
+
+    func testVerdictCarriesTheProp22Floor() throws {
+        let o = Offer(platform: .uberEats, pay: 23, includesTip: true, minutes: 110, miles: 20)
+        let v = model.verdict(o, profile: profile, context: MarketContext(opportunityPerHour: 14, regimeAProbability: 1))
+        XCTAssertEqual(try XCTUnwrap(v.prop22Floor), 110.0 / 60 * 22.104 + 20 * 0.37, accuracy: 0.001)
+        XCTAssertNil(model.rulesVerdict(o, profile: profile).prop22Floor)
+    }
+
     func testAcceptanceBudget() {
         XCTAssertEqual(AcceptanceBudget(currentRate: 0.9, tierCutoff: nil).declineCost, 0)
         let far = AcceptanceBudget(currentRate: 0.95, tierCutoff: 0.7).declineCost
