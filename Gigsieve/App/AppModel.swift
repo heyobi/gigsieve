@@ -18,7 +18,7 @@ final class AppModel: ObservableObject {
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
     @Published var weeklyHoursGoal: Double { didSet { defaults.set(weeklyHoursGoal, forKey: "weeklyHours"); writeSnapshot() } }
-    @Published var activePlatform: Platform { didSet { defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot() } }
+    @Published var activePlatform: Platform { didSet { defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot(); liveActivity.setPlatform(activePlatform.displayName) } }
     @Published var speak: Bool { didSet { defaults.set(speak, forKey: "speak"); writeSnapshot() } }
 
     /// Nil: the phone's language.
@@ -79,6 +79,12 @@ final class AppModel: ObservableObject {
         EyeCommand.sessionRunning = { [weak self] in self?.inAppWatching ?? false }
         EyeCommand.isOpen = { [weak self] in self?.eyeOpen ?? false }
         EyeCommand.set = { [weak self] open in self?.setEye(open) }
+        EyeCommand.stop = { [weak self] in
+            self?.stopWatching()
+            await LiveActivityController.endAll()
+        }
+        EyeCommand.switchPlatform = { [weak self] in self?.switchPlatform() }
+        liveActivity.onGone = { [weak self] in self?.stopWatching() }
     }
 
     func previewVoice() {
@@ -231,6 +237,21 @@ final class AppModel: ObservableObject {
         } else if open {
             tab = .live
             toggleInAppWatch()
+        }
+    }
+
+    func stopWatching() {
+        guard #available(iOS 27.0, *), inAppWatching else { return }
+        (screenWatcher as? ScreenWatcher)?.stop()
+    }
+
+    /// Between Amazon Flex and whichever other app the driver used last.
+    func switchPlatform() {
+        if activePlatform == .amazonFlex {
+            activePlatform = Platform(rawValue: defaults.string(forKey: "otherPlatform") ?? "") ?? .uberEats
+        } else {
+            defaults.set(activePlatform.rawValue, forKey: "otherPlatform")
+            activePlatform = .amazonFlex
         }
     }
 

@@ -26,14 +26,14 @@ struct VerdictLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: VerdictActivity.self) { context in
             let s = context.isStale ? .stopped : context.state
-            HStack(spacing: 14) {
-                EyeButton(state: s)
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
                     Text(s.word).font(.title.weight(.heavy)).foregroundStyle(s.color)
-                    Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer()
+                    Numbers(state: s)
                 }
-                Spacer()
-                Numbers(state: s)
+                Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                PanelButtons(state: s)
             }
             .padding()
         } dynamicIsland: { context in
@@ -44,10 +44,9 @@ struct VerdictLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) { Numbers(state: s) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(s.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        Spacer()
-                        EyeButton(state: s)
+                        PanelButtons(state: s)
                     }
                 }
             } compactLeading: {
@@ -57,6 +56,31 @@ struct VerdictLiveActivity: Widget {
             } minimal: {
                 Image(systemName: s.symbol).foregroundStyle(s.color)
             }
+        }
+    }
+}
+
+/// Everything a driver needs during a shift, without opening the app.
+struct PanelButtons: View {
+    var state: VerdictActivity.ContentState
+    var body: some View {
+        HStack(spacing: 10) {
+            EyeButton(state: state)
+            if state.kind != .stopped, let p = state.platform, !p.isEmpty {
+                Button(intent: SwitchPlatformIntent()) {
+                    Label(p, systemImage: "arrow.left.arrow.right").font(.caption.weight(.semibold)).lineLimit(1)
+                }
+                .buttonBorderShape(.capsule)
+                .tint(.gray)
+                .accessibilityLabel("Reading \(p). Switch delivery app")
+            }
+            Spacer(minLength: 0)
+            Button(intent: StopWatchingIntent()) {
+                Image(systemName: "xmark").font(.body.weight(.semibold))
+            }
+            .buttonBorderShape(.circle)
+            .tint(.red)
+            .accessibilityLabel("Stop watching and close this panel")
         }
     }
 }

@@ -110,6 +110,16 @@ public struct OfferParser: Sendable {
         return lower.contains { l in marks.contains { l.contains($0) } }
     }
 
+    /// Lines of our own panel. Opened, it covers the top of the driver app and shows pay and minutes too.
+    static func isPanelText(_ text: String, fromTop: Double) -> Bool {
+        guard fromTop < 0.30 else { return false }
+        let l = text.lowercased()
+        let marks = ["you keep $", "your goal is", "takes you about", "to you, waiting", "prop 22", " a mile", " an hour",
+                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $"]
+        return marks.contains { l.contains($0) } || l.contains("hour") && l.hasSuffix(" block")
+            || capture(#"^(\$\d+/h)$"#, l) != nil
+    }
+
     static func isButton(_ l: String) -> Bool {
         buttons.contains(l.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
     }

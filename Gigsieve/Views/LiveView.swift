@@ -138,7 +138,7 @@ struct WatchCard: View {
             if let line = battery {
                 Label(line, systemImage: "battery.75percent").font(.footnote).foregroundStyle(.secondary)
             }
-            Text("Tip: add the Gigsieve eye to Control Center to open and close it from any app.")
+            Text("Tip: add the Gigsieve eye to Control Center to start from any app. Then hold the island at the top: the eye pauses, X closes it.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .task {

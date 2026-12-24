@@ -1,8 +1,14 @@
 import OfferKit
 import SwiftUI
 
+/// Swiping the app away must take the panel with it.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func applicationWillTerminate(_ application: UIApplication) { LiveActivityController.endAllNow() }
+}
+
 @main
 struct GigsieveApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     // Created at launch, also when only the Control Center button woke the app.
     @StateObject private var model: AppModel
 

@@ -44,6 +44,16 @@ final class BlockReaderTests: XCTestCase {
         #endif
     }
 
+    func testOurPanelOverTheDriverAppIsIgnored() {
+        for t in ["You keep $9.77 for 22 minutes", "$27/h", "3 hours 30 minutes block", "Prop 22: $31 + tips", "Your goal is $20 an hour"] {
+            XCTAssertTrue(OfferParser.isPanelText(t, fromTop: 0.15), t)
+            XCTAssertFalse(OfferParser.isPanelText(t, fromTop: 0.6), t)
+        }
+        for t in ["Harborside (HXT2) - Parcels", "15:45 - 19:15 • (3 hr 30 min)", "$110.00", "22 min (6.1 mi) total"] {
+            XCTAssertFalse(OfferParser.isPanelText(t, fromTop: 0.2), t)
+        }
+    }
+
     func testPayAtTheEndOfEachRow() {
         let b = BlockReader.blocks(["Offers", "Tomorrow", "North Depot (NDX1)", "3:15 PM - 6:45 PM", "3 hr 30 min", "$84.00",
                                     "Harbor Depot (HDX2)", "11:00 AM - 2:00 PM", "3 hr", "12.4 mi", "$54.00"])

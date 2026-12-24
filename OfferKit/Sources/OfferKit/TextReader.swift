@@ -47,7 +47,7 @@ public enum TextReader {
             guard let text = o.topCandidates(1).first?.string else { return nil }
             // Boxes are relative to the region that was read; turn them back into the whole screen.
             let fromTop = 1 - (lo + o.boundingBox.midY * (hi - lo))
-            return isStatusArea(fromTop) || isEarningsBadge(text, fromTop: fromTop) ? nil : text
+            return isStatusArea(fromTop) || OfferParser.isPanelText(text, fromTop: fromTop) || isEarningsBadge(text, fromTop: fromTop) ? nil : text
         }
     }
 

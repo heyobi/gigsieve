@@ -12,25 +12,52 @@ final class LiveActivityController {
     private var reset: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     private(set) var paused = false
-    private static let maxAge: TimeInterval = 150
+    private var platform = ""
+    private var watch: Task<Void, Never>?
+    private var idle: Task<Void, Never>?
+    /// The driver swiped the panel away, or left the eye closed for long. No panel means not watching.
+    var onGone: () -> Void = {}
+    private static let maxAge: TimeInterval = 90
+    private static let closedEyeLimit: TimeInterval = 15 * 60
 
     /// Removes activities a previous run of the app left behind.
-    static func endLeftovers() {
-        for a in Activity<VerdictActivity>.activities { Task { await a.end(nil, dismissalPolicy: .immediate) } }
+    static func endLeftovers() { Task { await endAll() } }
+
+    nonisolated static func endAll() async {
+        for a in Activity<VerdictActivity>.activities { await a.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    /// The app is being closed: wait for the panel to go, because nothing of ours runs afterwards.
+    nonisolated static func endAllNow() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached { await endAll(); done.signal() }
+        _ = done.wait(timeout: .now() + 2)
     }
 
     func start(platform: String) {
         paused = false
+        idle?.cancel()
+        self.platform = platform
         if activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled {
             state = .waiting
             activity = try? Activity.request(attributes: VerdictActivity(platform: platform), content: content(.waiting))
+            watch?.cancel()
+            if let a = activity {
+                watch = Task { [weak self] in
+                    for await s in a.activityStateUpdates where s == .dismissed {
+                        guard let self, self.activity?.id == a.id else { return }
+                        self.activity = nil
+                        self.onGone()
+                    }
+                }
+            }
         } else {
             push(.waiting)
         }
         heartbeat?.cancel()
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
+                try? await Task.sleep(for: .seconds(40))
                 guard !Task.isCancelled, let self else { return }
                 await self.activity?.update(self.content(self.state))
             }
@@ -41,6 +68,19 @@ final class LiveActivityController {
         paused = p
         reset?.cancel()
         push(p ? .paused : .waiting)
+        idle?.cancel()
+        guard p else { return }
+        idle = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.closedEyeLimit))
+            guard !Task.isCancelled, let self, self.paused else { return }
+            self.onGone()
+        }
+    }
+
+    func setPlatform(_ name: String) {
+        platform = name
+        reset?.cancel()
+        push(paused ? .paused : .waiting)
     }
 
     func show(offer: Offer, verdict: Verdict) {
@@ -70,6 +110,7 @@ final class LiveActivityController {
     func end() {
         reset?.cancel()
         heartbeat?.cancel()
+        idle?.cancel()
         paused = false
         guard let a = activity else { return }
         activity = nil
@@ -85,7 +126,9 @@ final class LiveActivityController {
     // MARK: helpers
 
     private func content(_ s: VerdictActivity.ContentState) -> ActivityContent<VerdictActivity.ContentState> {
-        .init(state: s, staleDate: Date().addingTimeInterval(Self.maxAge))
+        var s = s
+        s.platform = platform
+        return .init(state: s, staleDate: Date().addingTimeInterval(Self.maxAge))
     }
 
     private func push(_ s: VerdictActivity.ContentState, alert: AlertConfiguration? = nil) {

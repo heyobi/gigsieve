@@ -7,6 +7,9 @@ enum EyeCommand {
     static var sessionRunning: () -> Bool = { false }
     static var isOpen: () -> Bool = { false }
     static var set: (Bool) -> Void = { _ in }
+    /// Ends the session and takes the panel away.
+    static var stop: () async -> Void = {}
+    static var switchPlatform: () -> Void = {}
 }
 
 /// Opens or closes the eye from the Lock Screen card and the Dynamic Island.
@@ -24,6 +27,34 @@ struct SetEyeIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         if value, !EyeCommand.sessionRunning() { try await continueInForeground(alwaysConfirm: false) }
         EyeCommand.set(value)
+        return .result()
+    }
+}
+
+/// The X on the panel: stop watching and remove the panel, without opening the app.
+struct StopWatchingIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Stop watching"
+    static let supportedModes: IntentModes = [.background]
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await EyeCommand.stop()
+        return .result()
+    }
+}
+
+/// Changes between Amazon Flex and the driver's other delivery app, from the panel.
+struct SwitchPlatformIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Switch delivery app"
+    static let supportedModes: IntentModes = [.background]
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        EyeCommand.switchPlatform()
         return .result()
     }
 }

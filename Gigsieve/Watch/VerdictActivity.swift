@@ -11,6 +11,8 @@ struct VerdictActivity: ActivityAttributes {
         var reason: String
         /// Prop 22 guarantee for this trip, before tips (Pro).
         var prop22Floor: Double?
+        /// The delivery app being read; the panel can switch it.
+        var platform: String?
 
         static let waiting = ContentState(kind: .waiting, pay: nil, perHour: nil, reason: "Watching for offers")
         static let paused = ContentState(kind: .paused, pay: nil, perHour: nil, reason: "Not reading. Tap the eye to go on.")
