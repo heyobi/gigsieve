@@ -73,7 +73,7 @@ public struct OfferParser: Sendable {
             let name = Self.withoutBranch(l)
             let digits = name == l ? "[0-9$]" : "[$]|^[0-9]+$"
             l = name
-            return !Self.noiseWords.contains(l)
+            return !Self.noiseWords.contains(l) && Self.minutes(in: l) == nil && Self.miles([l]) == nil
                 && l.range(of: digits, options: .regularExpression) == nil
                 && l.count >= 3 && l.count <= 40
                 && !Self.totalWords.contains(where: { l.hasPrefix($0) })

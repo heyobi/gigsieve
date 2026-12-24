@@ -36,6 +36,12 @@ final class RealLayoutTests: XCTestCase {
         XCTAssertEqual(OfferParser.withoutBranch("Maple Bakery"), "Maple Bakery")
     }
 
+    func testClockIconDoesNotTurnTheTimeIntoAStore() {
+        let r = read(["Delivery", "$10.35", "includes expected tip", "© 41 min (6.2 mi) total", "Q Green Fork (9th St & Pine)"])
+        XCTAssertEqual(r?.offer.store, "Green Fork")
+        XCTAssertEqual(r?.offer.minutes, 41)
+    }
+
     func testCardThatHidesThePay() {
         // Being tried in some cities. Without an amount there is no verdict, and nothing may be made up.
         XCTAssertNil(read(["Delivery", "Exclusive", "12 mins away", "3.8 mi away", "Salt House", "Main Pl & Oak Ave", "Accept"]))
