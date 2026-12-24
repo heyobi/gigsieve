@@ -104,6 +104,11 @@ final class WatchPipeline {
             autoreleasepool {
                 let t0 = Date()
                 var lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
+                #if targetEnvironment(simulator)
+                // Only drawn sample pages reach this in the simulator (PanelTests).
+                NSLog("gigsieve-intent read %.2f-%.2f in %.1f s, app %@: %@", band.lowerBound, band.upperBound, Date().timeIntervalSince(t0),
+                      Self.snapshot()?.platform ?? "no snapshot", lines.joined(separator: " | "))
+                #endif
                 // The broadcast extension cannot know which app is in front, but it can recognise our pages.
                 if OfferParser.isOwnScreen(lines.map { $0.lowercased() }) {
                     self.lock.lock(); self.busy = false; self.lock.unlock()

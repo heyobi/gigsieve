@@ -8,6 +8,15 @@ import XCTest
 /// Renders every synthetic card to a full phone screen, reads it with Vision, parses it and checks the numbers.
 /// Set OCR_ARTIFACTS=<dir> to also save each screen as PNG with the recognised text (CI uploads them).
 final class OCRGoldenTests: XCTestCase {
+    func testDrawnFlexListReads() throws {
+        for fast in [false, true] {
+            let lines = try TextReader.lines(in: XCTUnwrap(CardRenderer.screen(SampleCard.flexList)), fast: fast)
+            print("flex list, fast=\(fast): \(lines)")
+            XCTAssertEqual(AppSense.platform(lines.map { $0.lowercased() }), .amazonFlex, "\(lines)")
+            XCTAssertEqual(BlockReader.verdicts(BlockReader.blocks(lines), profile: DriverProfile()), [.skip, .skip, .take], "\(lines)")
+        }
+    }
+
     func testAccurateOCRReadsEveryCard() throws {
         try run(fast: false, requireAll: true)
     }
