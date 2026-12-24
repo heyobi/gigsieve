@@ -23,4 +23,4 @@ jobs:
             n=$((n+1))
           done
           set -o pipefail
-          cd OfferKit && PICTURES="$PWD/../pictures" swift test --filter RealLayoutTests 2>&1 | grep -E "PICTURE|error|passed|failed"
+          cd OfferKit && PICTURES="$PWD/../pictures" swift test 2>&1 | grep -E "PICTURE|error|failed|Executed"

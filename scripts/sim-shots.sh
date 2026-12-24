@@ -21,6 +21,7 @@ if [ "$MODE" = "inner" ]; then
   "$HINGE" -d "$DEV" flat
   sleep 8
 fi
+xcrun simctl ui "$DEV" appearance "${APPEARANCE:-light}" || true
 xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 APP=$(find build/sim/Build/Products -name "Gigsieve.app" -path "*iphonesimulator*" | head -1)
 xcrun simctl uninstall "$DEV" "$BUNDLE" || true

@@ -8,7 +8,8 @@ final class PanelTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        app.launchArguments = ["-fakewatch"]
+        // The button tests need a quiet panel: an offer arriving would open it by itself.
+        app.launchArguments = name.contains("Offer") ? ["-fakewatch"] : ["-fakewatch", "-lateoffer"]
         app.launch()
         XCTAssertTrue(app.buttons["Close the eye"].waitForExistence(timeout: 20), "the session did not start")
         XCUIDevice.shared.press(.home)

@@ -22,7 +22,9 @@ public struct OfferParser: Sendable {
         "accept", "match", "decline", "reject", "delivery", "deliveries", "exclusive", "request", "new request",
         "offer", "new offer", "batched delivery", "order", "orders", "pickup", "pick up", "drop off", "dropoff", "tap to accept",
         "swipe to accept", "includes expected tip", "incl. expected tip", "total", "shop & deliver", "shop and deliver",
-        "deliver by", "guaranteed", "details", "see details", "close", "back",
+        "deliver by", "guaranteed", "details", "see details", "close", "back", "customer dropoff", "customer drop-off",
+        "retail pickup", "new offer", "food delivery", "accept offer", "reject offer", "and", "cash on delivery", "doordash pay",
+        "heavy pay", "boost included", "earnings estimate", "estimate is based on:",
     ]
 
     /// - Parameters:
@@ -31,11 +33,11 @@ public struct OfferParser: Sendable {
     ///   - now: the time used to resolve a "deliver by 7:42 PM" deadline.
     public func parse(lines rawLines: [String], platform: Platform, now: Date = Date(),
                       calendar: Calendar = .current) -> Result? {
-        let lines = rawLines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let lines = Self.joinColumns(rawLines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
         guard !lines.isEmpty else { return nil }
         let lower = lines.map { $0.lowercased() }
 
-        guard !Self.isPastTrip(lower) else { return nil }
+        guard !Self.isPastTrip(lower), !EarningsReader.isEarningsPage(lower) else { return nil }
 
         // Pay: score every dollar amount and keep the best.
         let anchor = lower.lastIndex { Self.minutes(in: $0) != nil || Self.miles([$0]) != nil || $0.contains("deliver by") } ?? lines.count
@@ -47,7 +49,7 @@ public struct OfferParser: Sendable {
                 if Self.isMostlyMoney(line) { s += 3 }
                 if Self.totalWords.contains(where: { l.contains($0) }) { s += 2 }
                 if Self.promoWords.contains(where: { l.contains($0) }) || l.hasPrefix("+") { s -= 3 }
-                if l.contains("/hr") || l.contains("per hour") || l.contains("/mi") { s -= 4 }
+                if l.contains("/hr") || l.contains("per hour") || l.contains("/mi") || l.contains("per mile") { s -= 4 }
                 // On a tie the amount closest above the time/distance line wins: the day's total sits higher up.
                 if best == nil || s > best!.score || (s == best!.score && i > best!.index && i < anchor) {
                     best = (s, v, i)
@@ -58,6 +60,7 @@ public struct OfferParser: Sendable {
 
         let includesTip = lower.contains { ($0.contains("incl") || $0.contains("includ")) && $0.contains("tip") }
             || lower.contains { $0.contains("guaranteed") && $0.contains("tip") }
+            || lower.contains { $0.range(of: #"\+ \$[\d.]+ tip"#, options: .regularExpression) != nil }
 
         let minutes = Self.firstPreferringTotal(lower) { Self.minutes(in: $0) }
         let miles = Self.miles(lower)
@@ -95,7 +98,10 @@ public struct OfferParser: Sendable {
 
         var offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
                           miles: miles, stops: stops, store: store, deliverByMinutes: deliverBy, seenAt: now)
-        if lower.contains(where: Self.isShopLine) { offer.isShop = true }
+        if lower.contains(where: Self.isShopLine) {
+            offer.isShop = true
+            offer.items = lower.lazy.compactMap { Self.capture(#"(\d+) items?\b"#, $0).flatMap { Int($0[0]) } }.first
+        }
         return Result(offer: offer, confidence: min(1, confidence), hasButton: hasButton)
     }
 
@@ -119,7 +125,7 @@ public struct OfferParser: Sendable {
         guard fromTop < 0.30 else { return false }
         let l = text.lowercased()
         let marks = ["you keep $", "your goal is", "takes you about", "to you, waiting", "prop 22", " a mile", " an hour",
-                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $"]
+                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $", "read so far", "not read yet", "whole week read"]
         return marks.contains { l.contains($0) } || l.contains("hour") && l.hasSuffix(" block")
             || capture(#"^(\$\d+/h)$"#, l) != nil
     }
@@ -139,15 +145,28 @@ public struct OfferParser: Sendable {
     }
 
     static func isButton(_ l: String) -> Bool {
-        buttons.contains(l.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
+        // Some buttons count down: "Accept 23", "Accept in 3:59".
+        let s = l.replacingOccurrences(of: #"\s+(in\s+)?\d{1,3}(:\d{2})?\W*$"#, with: "", options: .regularExpression)
+        return buttons.contains(s.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
     }
 
-    /// "Shop & deliver", "Shop and pay"
+    /// "Shop & deliver", "Shop and pay", "1 full-service order"
     static func isShopLine(_ l: String) -> Bool {
-        l.range(of: #"\bshop\s*(&|and|\+)\s*(deliver|pay)"#, options: .regularExpression) != nil
+        l.range(of: #"\bshop\s*(&|and|\+)\s*(deliver|pay)|\bfull[- ]service order"#, options: .regularExpression) != nil
     }
 
     // MARK: token helpers
+
+    /// "2.1  34  $8.94" with "miles  minutes  per mile" below: puts each number and its label on one line.
+    static func joinColumns(_ lines: [String]) -> [String] {
+        let labels: Set<String> = ["mi", "miles", "min", "mins", "minutes", "per mile"]
+        guard let first = lines.firstIndex(where: { labels.contains($0.lowercased()) }) else { return lines }
+        let count = lines[first...].prefix { labels.contains($0.lowercased()) }.count
+        guard count >= 2, first >= count else { return lines }
+        let values = lines[(first - count)..<first]
+        guard values.allSatisfy({ $0.range(of: #"^\$?\s?\d+(\.\d+)?$"#, options: .regularExpression) != nil }) else { return lines }
+        return Array(lines[..<(first - count)]) + zip(values, lines[first...]).map { "\($0) \($1)" } + Array(lines[(first + count)...])
+    }
 
     static func money(in s: String) -> [Double] {
         let pattern = #"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"#

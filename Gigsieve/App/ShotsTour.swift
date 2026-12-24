@@ -28,6 +28,10 @@ enum ShotsTour {
             model.tab = .week
             try? await Task.sleep(for: .seconds(2))
             await step("4-week")
+            model.showOrders = true
+            try? await Task.sleep(for: .seconds(2))
+            await step("4b-orders")
+            model.showOrders = false
             model.tab = .settings
             try? await Task.sleep(for: .seconds(2))
             await step("5-rules")

@@ -37,6 +37,16 @@ enum DemoData {
             }
             l.append(.offline(at: end))
         }
+        // Three blocks and one correction, and a week total that one unread order is missing from.
+        for (i, b) in [(9.0, 3.0, 81.0), (33.5, 3.5, 98.0), (57.0, 3.0, 76.5)].enumerated() {
+            let end = weekStart.addingTimeInterval((b.0 + b.1) * 3600)
+            if i == 0 || end < now {
+                l.append(.delivered(Delivery(platform: .amazonFlex, completedAt: end, engagedMinutes: b.1 * 60, engagedMiles: 0, base: b.2, tip: 0)))
+            }
+        }
+        l.append(.extraPay(group: "amazonFlex", day: weekStart, amount: 18))
+        let week = l.weekTotals(group: "uber", weekOf: now, calendar: calendar)
+        l.setPlatformWeek(group: "uber", weekStart: weekStart, amount: week.nonTipPay + week.tips + 23.40, readAt: now)
         let today: [(Double, Double, Double)] = [(11.75, 22, 6.1), (3.5, 21, 7.8), (14.2, 26, 5.4), (6.1, 34, 8.0), (9.4, 19, 3.2), (4.25, 27, 5.5)]
         for (i, o) in today.enumerated() {
             l.append(.offerSeen(Offer(platform: .uberEats, pay: o.0, includesTip: true, minutes: o.1, miles: o.2,
@@ -48,7 +58,7 @@ enum DemoData {
     /// Per-hour samples for the regime forecast, from the ledger's own deliveries (hour buckets).
     static func hourSamples(_ l: Ledger, calendar: Calendar = .current) -> [RegimeForecast.HourSample] {
         var buckets: [Date: [Delivery]] = [:]
-        for d in l.deliveries where d.tipUnknown != true {
+        for d in l.deliveries where d.tipUnknown != true && d.platform != .amazonFlex {
             let h = calendar.dateInterval(of: .hour, for: d.completedAt)!.start
             buckets[h, default: []].append(d)
         }

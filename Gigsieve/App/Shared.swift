@@ -48,19 +48,33 @@ enum Shared {
                                              CFNotificationName(offerNotification as CFString), nil, nil, true)
     }
 
-    // MARK: finished trips read from the driver app's history page
+    // MARK: what the driver's earnings pages say
 
-    static var tripsURL: URL { container.appendingPathComponent("past-trips.json") }
+    static var earningsURL: URL { container.appendingPathComponent("earnings-read.json") }
 
-    static func loadTrips() -> [PastTrip] {
-        (try? Data(contentsOf: tripsURL)).flatMap { try? JSONDecoder().decode([PastTrip].self, from: $0) } ?? []
-    }
-
-    /// Hands a trip to the app, which may be asleep: it reads the whole list when it runs, and recording is idempotent.
-    static func handOver(_ trip: PastTrip) {
-        try? JSONEncoder().encode(Array((loadTrips() + [trip]).suffix(300))).write(to: tripsURL, options: .atomic)
+    /// Hands readings to the app, which may be asleep and collects them when it runs.
+    static func handOver(_ items: [EarningsItem]) {
+        try? JSONEncoder().encode(Array((read(earningsURL) + items).suffix(600))).write(to: earningsURL, options: .atomic)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName(offerNotification as CFString), nil, nil, true)
+    }
+
+    /// Moves the file away first, so a reading that arrives meanwhile starts a new one and is not lost.
+    static func collectEarnings() -> [EarningsItem] {
+        let mine = container.appendingPathComponent("earnings-collected.json")
+        let f = FileManager.default
+        // Left over only if the app was closed before it had saved them.
+        var items = read(mine)
+        try? f.removeItem(at: mine)
+        if (try? f.moveItem(at: earningsURL, to: mine)) != nil { items += read(mine) }
+        return items
+    }
+
+    /// Call after saving.
+    static func earningsSaved() { try? FileManager.default.removeItem(at: container.appendingPathComponent("earnings-collected.json")) }
+
+    private static func read(_ url: URL) -> [EarningsItem] {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([EarningsItem].self, from: $0) } ?? []
     }
 
     // MARK: diagnostics (stay on this phone unless the driver shares them)

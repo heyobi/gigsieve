@@ -32,7 +32,7 @@ public struct OpportunityModel: Sendable {
             default: break
             }
         }
-        let ds = ledger.deliveries
+        let ds = ledger.deliveries.filter { $0.platform != .amazonFlex }
         for (s, e) in spans {
             var h = calendar.dateInterval(of: .hour, for: s)!.start
             while h < e {

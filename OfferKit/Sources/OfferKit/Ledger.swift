@@ -10,15 +10,19 @@ public enum LedgerEvent: Codable, Equatable, Sendable {
     case offerTaken(key: String, at: Date)
     case offerSkipped(key: String, at: Date)
     case delivered(Delivery)
-    /// A weekly Prop 22 adjustment line from the platform statement (ground truth for calibration).
+    /// A Prop 22 payment as the platform lists it (ground truth for calibration), at the moment it was paid.
     case prop22Adjustment(group: String, weekStart: Date, amount: Double)
+    /// Pay without a delivery or block behind it.
+    case extraPay(group: String, day: Date, amount: Double)
+    /// The platform's own total for a week, with the time it was read.
+    case platformWeek(group: String, weekStart: Date, amount: Double, readAt: Date)
 
     public var at: Date {
         switch self {
         case .online(_, let d), .offline(let d), .offerTaken(_, let d), .offerSkipped(_, let d): return d
         case .offerSeen(let o): return o.seenAt
         case .delivered(let d): return d.completedAt
-        case .prop22Adjustment(_, let d, _): return d
+        case .prop22Adjustment(_, let d, _), .extraPay(_, let d, _), .platformWeek(_, _, _, let d): return d
         }
     }
 
@@ -31,6 +35,8 @@ public enum LedgerEvent: Codable, Equatable, Sendable {
         case .offerTaken(let k, _): return "take|\(k)"
         case .offerSkipped(let k, _): return "skip|\(k)"
         case .delivered(let d): return "del|\(d.platform.prop22Group)|\(Int(d.completedAt.timeIntervalSince1970 / 60))|\(Int((d.total * 100).rounded()))"
+        case .extraPay(let g, let d, let a): return "extra|\(g)|\(Int(d.timeIntervalSince1970))|\(Int((a * 100).rounded()))"
+        case .platformWeek(let g, let w, _, _): return "week|\(g)|\(Int(w.timeIntervalSince1970))"
         case .prop22Adjustment(let g, let w, let a): return "p22|\(g)|\(Int(w.timeIntervalSince1970))|\(Int((a * 100).rounded()))"
         }
     }
@@ -70,6 +76,7 @@ public struct Delivery: Codable, Equatable, Sendable {
                   base: trip.total - (trip.tip ?? 0), tip: trip.tip ?? 0, pickupCity: pickupCity)
         if trip.tip == nil { tipUnknown = true }
         isShop = trip.isShop
+        store = trip.store
     }
 }
 
@@ -82,6 +89,7 @@ public struct WeekTotals: Equatable, Sendable {
     public var floor = 0.0
     public var deliveries = 0
     public var adjustment = 0.0
+    public var extra = 0.0
     /// Trips whose tip we have not seen: while there are any, `nonTipPay` is too high.
     public var unknownTips = 0
 
@@ -104,17 +112,49 @@ public struct Ledger: Sendable {
         return true
     }
 
-    /// Adds a delivery, or replaces the same trip (same platform and minute) when the new reading knows more.
+    /// Keeps only the newest total of a week: it grows with every trip.
+    @discardableResult
+    public mutating func setPlatformWeek(group: String, weekStart: Date, amount: Double, readAt: Date) -> Bool {
+        let e = LedgerEvent.platformWeek(group: group, weekStart: weekStart, amount: amount, readAt: readAt)
+        if let i = events.firstIndex(where: { $0.key == e.key }) {
+            guard case .platformWeek(_, _, let old, let at) = events[i], old != amount, at < readAt else { return false }
+            keys.remove(e.key)
+            events.remove(at: i)
+        }
+        return append(e)
+    }
+
+    /// What the platform says it paid that week, and how much of it has not been read order by order.
+    public func coverage(group: String, weekOf: Date, calendar: Calendar = .current) -> (paid: Double, missing: Double)? {
+        let start = Self.weekStart(weekOf, calendar: calendar)
+        let paid = events.compactMap { e -> Double? in
+            if case .platformWeek(group, let w, let a, _) = e, abs(w.timeIntervalSince(start)) < 7200 { return a }
+            return nil
+        }.last
+        guard let paid else { return nil }
+        let t = weekTotals(group: group, weekOf: weekOf, calendar: calendar)
+        return (paid, max(0, paid - t.nonTipPay - t.tips - t.adjustment - t.extra))
+    }
+
+    /// Adds a delivery, or replaces the same trip when the new reading knows more. Two different trips can end in the same
+    /// minute, so the pay or the length must agree too.
     @discardableResult
     public mutating func record(_ d: Delivery) -> Bool {
         let i = events.firstIndex {
             guard case .delivered(let o) = $0 else { return false }
             return o.platform.prop22Group == d.platform.prop22Group && abs(o.completedAt.timeIntervalSince(d.completedAt)) < 60
+                && (abs(o.total - d.total) < 0.005
+                    || abs(o.engagedMinutes - d.engagedMinutes) < 1 && abs(o.engagedMiles - d.engagedMiles) < 0.051)
         }
         if let i, case .delivered(let old) = events[i] {
-            if old == d || (d.tipUnknown == true && old.tipUnknown != true) { return false }
+            var d = d
+            d.store = d.store ?? old.store
+            d.shownMinutes = d.shownMinutes ?? old.shownMinutes
+            d.isShop = d.isShop ?? old.isShop
+            if old == d || (d.tipUnknown == true && old.tipUnknown != true && abs(old.total - d.total) < 0.005) { return false }
             keys.remove(events[i].key)
             events.remove(at: i)
+            return append(.delivered(d))
         }
         return append(.delivered(d))
     }
@@ -175,6 +215,7 @@ public struct Ledger: Sendable {
         for case .prop22Adjustment(let g, let w, let a) in events where g == group && w >= start && w < end {
             t.adjustment += a
         }
+        for case .extraPay(let g, let d, let a) in events where g == group && d >= start && d < end { t.extra += a }
         return t
     }
 

@@ -63,11 +63,11 @@ final class TripReaderTests: XCTestCase {
         var l = Ledger()
         for i in 0..<3 {
             let seen = now.addingTimeInterval(Double(i) * 86400)
-            var o = Offer(platform: .uberEats, pay: 23.04 + Double(i), includesTip: true, minutes: 60, miles: 8, seenAt: seen)
+            var o = Offer(platform: .uberEats, pay: 21.50 + Double(i), includesTip: true, minutes: 60, miles: 8, seenAt: seen)
             o.isShop = true
             l.append(.offerSeen(o))
             var t = PastTrip(completedAt: seen.addingTimeInterval(5400), total: 22.89 + Double(i), minutes: 85, miles: 8, tip: 5)
-            t.expected = 23.04 + Double(i); t.isShop = true
+            t.expected = 21.50 + Double(i); t.isShop = true
             var d = Delivery(platform: .uberEats, trip: t, pickupCity: nil)
             XCTAssertEqual(l.offer(for: t)?.pay, t.expected)
             d.shownMinutes = l.offer(for: t)?.minutes

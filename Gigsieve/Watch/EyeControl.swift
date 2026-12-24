@@ -25,6 +25,7 @@ struct SetEyeIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        NSLog("gigsieve-intent eye %d session %d", value ? 1 : 0, EyeCommand.sessionRunning() ? 1 : 0)
         if value, !EyeCommand.sessionRunning() { try await continueInForeground(alwaysConfirm: false) }
         EyeCommand.set(value)
         return .result()
@@ -40,6 +41,7 @@ struct StopWatchingIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        NSLog("gigsieve-intent stop")
         await EyeCommand.stop()
         return .result()
     }

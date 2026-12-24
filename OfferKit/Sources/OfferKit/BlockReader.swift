@@ -32,7 +32,7 @@ public struct Block: Equatable, Sendable {
 public enum BlockReader {
     public static func blocks(_ raw: [String]) -> [Block] {
         let lines = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !isScheduled(lines) else { return [] }
+        guard !isScheduled(lines), !EarningsReader.isFlexPage(lines.map { $0.lowercased() }) else { return [] }
         let pays = lines.indices.filter { isPay(lines[$0]) }
         let times = lines.indices.filter { duration(lines[$0]) != nil }
         guard let firstPay = pays.first, let firstTime = times.first else { return [] }
@@ -70,7 +70,7 @@ public enum BlockReader {
 
     /// A block the driver already has: nothing left to decide.
     static func isScheduled(_ raw: [String]) -> Bool {
-        raw.contains { let l = $0.lowercased(); return l.contains("forfeit") || l.contains("schedule details") }
+        raw.contains { let l = $0.lowercased(); return l.contains("forfeit") || l.contains("schedule details") || l.contains("upcoming offers") }
     }
 
     /// Just the times: the details page adds the length to the same line.

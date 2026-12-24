@@ -21,9 +21,17 @@ final class WatchPipeline {
     /// Text reads in a row without an offer: a moving map would otherwise keep the reader busy all shift.
     private var misses = 0
     private var readingBlocks = false
+    /// The driver is scrolling through earnings: rows must not slip by between two looks.
+    private var readingEarnings = false
     private let baseInterval: TimeInterval
     private var repeats = RepeatFilter()
     private var trips = TripReader()
+    private var earnings = EarningsReader()
+    private var lastUndatedHint = Date.distantPast
+    /// In the app only: the page in front belongs to another delivery app than the one selected.
+    var onPlatform: ((Platform) -> Void)?
+    /// In the app only: a short message for the panel.
+    var onHint: ((String) -> Void)?
     private var blocks = BlockWatcher()
     private var stats: Shared.WatcherStats
     private var lastStatsWrite = Date.distantPast
@@ -64,7 +72,7 @@ final class WatchPipeline {
     private var interval: TimeInterval {
         let p = ProcessInfo.processInfo
         // Good blocks go in seconds, and the driver only has the list open for a while.
-        if readingBlocks { return 0.4 }
+        if readingBlocks || readingEarnings { return 0.4 }
         if p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical { return 2.5 }
         return misses >= 10 ? baseInterval * 1.6 : baseInterval
     }
@@ -90,7 +98,9 @@ final class WatchPipeline {
                     self.lock.lock(); self.busy = false; self.lock.unlock()
                     return
                 }
-                if self.handleBlocks(&lines, pixels, orientation, band: band, now: now, started: t0) { return }
+                if self.handleEarnings(&lines, pixels, orientation, band: band, now: now, started: t0) { return }
+                let sensed = self.sense(lines)
+                if self.handleBlocks(&lines, pixels, orientation, sensed: sensed, band: band, now: now, started: t0) { return }
                 // A history page: read all of it, not only the part that moved.
                 if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {
                     lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
@@ -118,24 +128,59 @@ final class WatchPipeline {
                 trip = self.trips.feed(lines, at: now)
                 self.busy = false
                 self.lock.unlock()
-                if let trip { Shared.handOver(trip) }
+                if let trip { Shared.handOver([.trip(trip)]) }
                 if let offer = announce {
                     let text = Shared.OfferText(lines: lines, at: now)
                     Shared.handOver(text)
                     Shared.appendRecent(text)
-                    self.speak(offer, now: now)
+                    self.speak(offer, on: sensed, now: now)
                 }
                 self.writeStats(force: announce != nil)
             }
         }
     }
 
+    /// The driver's own earnings pages, in whichever app they opened them. They are recorded and never judged as offers.
+    private func handleEarnings(_ lines: inout [String], _ pixels: CVPixelBuffer, _ orientation: CGImagePropertyOrientation,
+                                band: ClosedRange<Double>, now: Date, started: Date) -> Bool {
+        let page = EarningsReader.isEarningsPage(lines.map { $0.lowercased() })
+        lock.lock(); readingEarnings = page; lock.unlock()
+        guard page else { return false }
+        if band.upperBound - band.lowerBound < 0.99 {
+            lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: fast)) ?? lines
+        }
+        let ms = Date().timeIntervalSince(started) * 1000
+        lock.lock()
+        stats.ocrRuns += 1
+        stats.ocrMillisTotal += ms
+        stats.ocrMillisMax = max(stats.ocrMillisMax, ms)
+        let r = earnings.feed(lines, at: now)
+        let hint = r.undated > 0 && r.items.isEmpty && now.timeIntervalSince(lastUndatedHint) > 20
+        if hint { lastUndatedHint = now }
+        misses = 0
+        gate.minInterval = interval
+        busy = false
+        lock.unlock()
+        if !r.items.isEmpty { Shared.handOver(r.items) }
+        if hint { onHint?("Not read yet: scroll up to the date, then down slowly.") }
+        writeStats()
+        return true
+    }
+
+    /// The page itself says which app it is, so the driver need not choose. Rides and food of one company count as one.
+    private func sense(_ lines: [String]) -> Platform? {
+        guard let onPlatform, let p = AppSense.platform(lines.map { $0.lowercased() }),
+              let now = Self.snapshot().flatMap({ Platform(rawValue: $0.platform) }) else { return nil }
+        if p.prop22Group != now.prop22Group { onPlatform(p); return p }
+        return now
+    }
+
     /// Amazon Flex shows a list of blocks that changes with every refresh, not one offer card.
     /// Returns true when that app is selected, whatever was found.
     private func handleBlocks(_ lines: inout [String], _ pixels: CVPixelBuffer, _ orientation: CGImagePropertyOrientation,
-                              band: ClosedRange<Double>, now: Date, started: Date) -> Bool {
+                              sensed: Platform?, band: ClosedRange<Double>, now: Date, started: Date) -> Bool {
         let snap = Self.snapshot()
-        let flex = snap?.platform == Platform.amazonFlex.rawValue
+        let flex = (sensed?.rawValue ?? snap?.platform) == Platform.amazonFlex.rawValue
         lock.lock(); readingBlocks = flex; lock.unlock()
         guard flex, let snap else { return false }
         // Half a list would pair times and pay wrongly.
@@ -160,7 +205,7 @@ final class WatchPipeline {
         busy = false
         lock.unlock()
         if let best {
-            speak(best.offer(at: now), now: now)
+            speak(best.offer(at: now), on: .amazonFlex, now: now)
             let text = Shared.OfferText(lines: best.lines, at: now)
             Shared.handOver(text)
             Shared.appendRecent(Shared.OfferText(lines: lines, at: now))
@@ -175,10 +220,10 @@ final class WatchPipeline {
 
     // MARK: verdict without the app (the app may be asleep while the driver app is in front)
 
-    private func speak(_ offer: Offer, now: Date) {
+    private func speak(_ offer: Offer, on sensed: Platform?, now: Date) {
         guard let snap = Self.snapshot(), snap.speak else { return }
         var o = offer
-        o.platform = Platform(rawValue: snap.platform) ?? .other
+        o.platform = sensed ?? Platform(rawValue: snap.platform) ?? .other
         let verdict = Self.verdict(o, snap: snap, now: now)
         speaker.say(verdict, in: snap.voice)
     }

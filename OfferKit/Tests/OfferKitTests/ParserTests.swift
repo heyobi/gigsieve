@@ -60,7 +60,7 @@ final class ParserTests: XCTestCase {
     }
 
     func testShopOrdersAreRecognised() throws {
-        let r = try XCTUnwrap(parser.parse(lines: ["Shop & Deliver", "$23.04", "1 hr (8.0 mi) total", "Accept"], platform: .uberEats))
+        let r = try XCTUnwrap(parser.parse(lines: ["Shop & Deliver", "$21.50", "1 hr (8.0 mi) total", "Accept"], platform: .uberEats))
         XCTAssertEqual(r.offer.isShop, true)
         XCTAssertEqual(r.offer.minutes, 60)
     }

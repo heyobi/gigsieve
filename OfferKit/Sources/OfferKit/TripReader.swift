@@ -10,9 +10,10 @@ public struct PastTrip: Codable, Equatable, Sendable {
     public var tip: Double?
     /// The page mentions Uber, so it is that platform whatever the driver selected.
     public var isUber: Bool
-    /// "You were expected to earn $23.04": the pay the offer card showed.
+    /// "You were expected to earn $18.90": the pay the offer card showed.
     public var expected: Double?
     public var isShop: Bool?
+    public var store: String?
 
     public init(completedAt: Date, total: Double, minutes: Double, miles: Double, tip: Double? = nil, isUber: Bool = false) {
         self.completedAt = completedAt; self.total = total; self.minutes = minutes; self.miles = miles
@@ -68,7 +69,7 @@ public struct TripReader: Sendable {
         return lines[i...].prefix(3).lazy.compactMap { OfferParser.money(in: $0).first }.first
     }
 
-    /// "Dec 22, 2026 • 2:35 PM"
+    /// "Dec 3, 2026 • 2:10 PM"
     static func date(in l: String, calendar: Calendar) -> Date? {
         let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
         guard let m = OfferParser.capture(#"\b([a-z]{3})[a-z]*\.? (\d{1,2}), (20\d\d)\D{1,6}(\d{1,2}):(\d{2})\s*(am|pm)"#, l),

@@ -19,20 +19,22 @@ struct WeekView: View {
                     }
                 } else if model.ledger.deliveries.isEmpty {
                     Section {
-                        Text("No trips yet. Start watching, open your finished trips in the driver app one by one and scroll down to the tip. Gigsieve reads them on this phone and works out your week.")
+                        Text("Nothing read yet. With the eye open, open Earnings in your driver app and scroll through your activity. Gigsieve reads every order on this phone. Reading a page twice changes nothing.")
                             .foregroundStyle(.secondary)
                         Button("Show sample data") { model.showSample() }
                     }
                 }
-                if !model.ledger.deliveries.isEmpty { ForEach([("uber", "Uber & Uber Eats"), ("doorDash", "DoorDash")], id: \.0) { group, title in
-                    PlatformWeek(group: group, title: title)
-                } }
+                ForEach([("uber", "Uber & Uber Eats"), ("doorDash", "DoorDash")], id: \.0) { group, title in
+                    if model.hasWeek(group) { PlatformWeek(group: group, title: title) }
+                }
+                if model.hasWeek("amazonFlex") { FlexWeek() }
                 Section {
                     Text("Floor = engaged hours × 120% of the pickup city's minimum wage + engaged miles × $0.37 (2026). Tips don't count toward it. Gigsieve never suggests stretching a delivery: estimates use the app's expected times.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: { Text("How this works") }
             }
             .navigationTitle("This week")
+            .navigationDestination(isPresented: $model.showOrders) { OrdersView(group: "uber") }
         }
     }
 }
@@ -48,6 +50,7 @@ struct PlatformWeek: View {
         let regimeA = f.probabilityRegimeA >= 0.5
         let missing = model.tripsMissingTip(group)
         Section {
+            if let c = model.ledger.coverage(group: group, weekOf: Date()) { CoverageRow(paid: c.paid, missing: c.missing) }
             if model.hasForecast(group) { HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(regimeA ? "Below the floor" : "Above the floor")
@@ -75,6 +78,8 @@ struct PlatformWeek: View {
             if missing.isEmpty, week.gapToFloor > 0 {
                 LabeledContent("Expected top-up now", value: week.gapToFloor, format: .currency(code: "USD"))
             }
+            if week.adjustment > 0 { LabeledContent("Prop 22 payments received", value: week.adjustment, format: .currency(code: "USD")) }
+            if week.deliveries > 0 { NavigationLink("Orders, one by one") { OrdersView(group: group) } }
         } header: { Text(title) }
     }
 }
@@ -97,5 +102,94 @@ struct TipRow: View {
             Button("Save") { if let tip { model.setTip(tip, for: trip) } }
                 .buttonStyle(.bordered).disabled(tip.map { $0 < 0 || $0 > trip.total } ?? true)
         }
+    }
+}
+
+/// How much of what the platform paid has been read order by order.
+struct CoverageRow: View {
+    var paid: Double
+    var missing: Double
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if missing < 0.5 {
+                Label("Whole week read", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(Theme.take)
+            } else {
+                Text("\(missing, format: .currency(code: "USD")) not read yet").font(.headline)
+                Text("Open Earnings, then Activity, and scroll down slowly with the eye open.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            ProgressView(value: max(0, paid - missing), total: max(paid, 1)).tint(Theme.accent)
+            Text("\(paid - missing, format: .currency(code: "USD")) of \(paid, format: .currency(code: "USD")) this week")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What each order really came to: time against the card's promise, pay per hour after the car, and the guarantee.
+struct OrdersView: View {
+    @EnvironmentObject var model: AppModel
+    var group: String
+
+    var body: some View {
+        let start = Ledger.weekStart(Date())
+        let orders = model.ledger.deliveries.filter { $0.platform.prop22Group == group && $0.completedAt >= start }.reversed()
+        List(Array(orders), id: \.completedAt) { OrderRow(d: $0) }
+            .navigationTitle("Orders this week")
+    }
+}
+
+struct OrderRow: View {
+    @EnvironmentObject var model: AppModel
+    var d: Delivery
+
+    var body: some View {
+        let hours = max(d.engagedMinutes, 1) / 60
+        let perHour = (d.total - d.engagedMiles * model.profile.costPerMile) / hours
+        let guarantee = Prop22Table.ca2026.floor(engagedHours: hours, engagedMiles: d.engagedMiles, city: d.pickupCity)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(d.store ?? (d.isShop == true ? "Shopping order" : "Delivery")).font(.headline).lineLimit(1)
+                Spacer()
+                Text(d.total, format: .currency(code: "USD")).font(.headline).monospacedDigit()
+            }
+            HStack {
+                Text(d.completedAt, format: .dateTime.weekday().hour().minute())
+                Text(String(format: "%.0f min, %.1f mi", d.engagedMinutes, d.engagedMiles))
+                Spacer()
+                Text(String(format: "$%.0f/h", perHour)).fontWeight(.semibold)
+                    .foregroundStyle(perHour >= ValueModel.blockBar(model.profile) ? Theme.take : Theme.skip)
+            }
+            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            if let shown = d.shownMinutes, abs(d.engagedMinutes - shown) >= 3 {
+                Label(String(format: "Card said %.0f min, it took %.0f", shown, d.engagedMinutes), systemImage: "clock")
+                    .font(.caption).foregroundStyle(d.engagedMinutes > shown ? Theme.close : Theme.take)
+            }
+            if d.tipUnknown == true {
+                Label("Tip not seen yet", systemImage: "questionmark.circle").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(d.tip > 0 ? "Tip \(d.tip, format: .currency(code: "USD"))" : "No tip").font(.caption).foregroundStyle(.secondary)
+                if model.profile.prop22, guarantee - d.base - d.promo > 0.5 {
+                    Text("Paid \(guarantee - d.base - d.promo, format: .currency(code: "USD")) under its Prop 22 guarantee. The week as a whole decides the top-up.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Amazon Flex pays by the block: no Prop 22, and the page shows no miles.
+struct FlexWeek: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let t = model.ledger.weekTotals(group: "amazonFlex", weekOf: Date())
+        Section {
+            LabeledContent("Blocks", value: String(format: "%d, %.1f h", t.deliveries, t.engagedHours))
+            LabeledContent("Pay", value: t.nonTipPay + t.tips + t.extra, format: .currency(code: "USD"))
+            if t.extra > 0 { LabeledContent("Of it corrections", value: t.extra, format: .currency(code: "USD")) }
+            if t.engagedHours > 0 { LabeledContent("Per block hour", value: String(format: "$%.0f/h", (t.nonTipPay + t.tips) / t.engagedHours)) }
+        } header: { Text("Amazon Flex") } footer: { Text("Block hours as scheduled, before car costs: the earnings page shows no miles.") }
     }
 }

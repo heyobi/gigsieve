@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
 
     @Published var tab: Tab = .live
     @Published var shotSheet: ShotSheet?
+    @Published var showOrders = false
     @Published var consented: Bool { didSet { defaults.set(consented, forKey: "consented") } }
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
@@ -145,25 +146,59 @@ final class AppModel: ObservableObject {
             && ledger.weekTotals(group: group, weekOf: now).unknownTips == 0
     }
 
+    /// Anything known about this platform's week, so empty sections stay away.
+    func hasWeek(_ group: String) -> Bool {
+        let t = ledger.weekTotals(group: group, weekOf: Date())
+        return t.deliveries > 0 || t.adjustment > 0 || t.extra > 0 || ledger.coverage(group: group, weekOf: Date()) != nil
+    }
+
     // MARK: finished trips
 
+    /// Everything the watcher read on earnings pages. Reading the same page again changes nothing.
     private func importTrips() {
         guard !showingSample else { return }
-        var latest: PastTrip?
-        for t in Shared.loadTrips() {
-            let platform: Platform = t.isUber ? .uberEats : activePlatform
-            var d = Delivery(platform: platform, trip: t, pickupCity: profile.city)
-            if let o = ledger.offer(for: t) {
-                d.shownMinutes = o.minutes
-                d.isShop = d.isShop ?? o.isShop
+        let items = Shared.collectEarnings()
+        guard !items.isEmpty else { return }
+        var orders = 0, blocks = 0, other = false, groups: Set<String> = []
+        for item in items {
+            switch item {
+            case .trip(let t):
+                let platform: Platform = t.isUber ? .uberEats : activePlatform
+                var d = Delivery(platform: platform, trip: t, pickupCity: profile.city)
+                if let o = ledger.offer(for: t) {
+                    d.shownMinutes = o.minutes
+                    d.isShop = d.isShop ?? o.isShop
+                }
+                if ledger.record(d) { orders += 1; groups.insert(platform.prop22Group) }
+            case .prop22(let at, let amount):
+                if ledger.append(.prop22Adjustment(group: "uber", weekStart: at, amount: amount)) { other = true; groups.insert("uber") }
+            case .block(let start, let end, let amount):
+                let d = Delivery(platform: .amazonFlex, completedAt: end, engagedMinutes: end.timeIntervalSince(start) / 60,
+                                 engagedMiles: 0, base: amount, tip: 0)
+                if ledger.record(d) { blocks += 1; groups.insert("amazonFlex") }
+            case .blockExtra(let day, let amount):
+                if ledger.append(.extraPay(group: "amazonFlex", day: day, amount: amount)) { other = true; groups.insert("amazonFlex") }
+            case .weekTotal(let start, let amount):
+                if ledger.setPlatformWeek(group: "uber", weekStart: start, amount: amount, readAt: Date()) { other = true }
+                groups.insert("uber")
             }
-            if ledger.record(d) { latest = t }
         }
-        guard let t = latest else { return }
-        LedgerStore.save(ledger)
+        if orders + blocks > 0 || other { LedgerStore.save(ledger) }
+        Shared.earningsSaved()
         writeSnapshot()
-        let pay = t.total.formatted(.currency(code: "USD"))
-        liveActivity.note(t.tip == nil ? "Past trip \(pay) saved. Scroll down to its tip." : "Past trip \(pay) saved with its tip.")
+        if let text = readingNote(orders: orders, blocks: blocks, groups: groups) { liveActivity.note(text) }
+    }
+
+    /// One line for the panel: what was just learned and what is still missing.
+    private func readingNote(orders: Int, blocks: Int, groups: Set<String>) -> String? {
+        var parts: [String] = []
+        if orders > 0 { parts.append(orders == 1 ? "1 order read so far." : "\(orders) orders read so far.") }
+        if blocks > 0 { parts.append(blocks == 1 ? "1 block read so far." : "\(blocks) blocks read so far.") }
+        if groups.contains("uber"), let c = ledger.coverage(group: "uber", weekOf: Date()) {
+            parts.append(c.missing < 0.5 ? "Whole week read: \(c.paid.formatted(.currency(code: "USD")))."
+                         : "\(c.missing.formatted(.currency(code: "USD"))) not read yet: Earnings, Activity, scroll down.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     /// Trips of this week whose tip was never on screen; the driver can type it.
@@ -255,6 +290,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The page in front belongs to another delivery app: follow the driver.
+    private func sensed(_ p: Platform) {
+        guard p.prop22Group != activePlatform.prop22Group else { return }
+        if p == .amazonFlex { defaults.set(activePlatform.rawValue, forKey: "otherPlatform") }
+        activePlatform = p
+    }
+
     @available(iOS 27.0, *)
     func toggleInAppWatch() {
         watchError = nil
@@ -271,6 +313,8 @@ final class AppModel: ObservableObject {
         let w = ScreenWatcher { [weak self] state in
             Task { @MainActor in self?.watcherChanged(state) }
         }
+        w.onPlatform = { [weak self] p in Task { @MainActor in self?.sensed(p) } }
+        w.onHint = { [weak self] t in Task { @MainActor in self?.liveActivity.note(t) } }
         screenWatcher = w
         return w
     }

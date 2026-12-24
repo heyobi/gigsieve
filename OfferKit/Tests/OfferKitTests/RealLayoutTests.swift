@@ -56,6 +56,32 @@ final class RealLayoutTests: XCTestCase {
         }
     }
 
+    func testInstacartBatches() throws {
+        let r = try XCTUnwrap(read(["$12.40", "5.1 mi", "$8.40 batch earnings + $4 tip", "1 shop-only • 1 shop and deliver • 18 items", "(22 units)", "Accept"]))
+        XCTAssertTrue(r.hasButton)
+        XCTAssertEqual(r.offer.pay, 12.40); XCTAssertEqual(r.offer.miles, 5.1); XCTAssertEqual(r.offer.isShop, true)
+        XCTAssertEqual(r.offer.items, 18); XCTAssertTrue(r.offer.includesTip)
+        XCTAssertGreaterThan(r.offer.engagedMinutes, 40, "shopping 18 items is not a 24-minute drive")
+        let old = try XCTUnwrap(read(["Earnings Estimate", "$21.30", "Including Tips", "Estimate is based on:", "1 Full-Service orders",
+                                      "16 items (19 units)", "Total distance = 7 miles", "$3 Peak Boost included", "Accept in 3:41"]))
+        XCTAssertTrue(old.hasButton); XCTAssertEqual(old.offer.pay, 21.30); XCTAssertEqual(old.offer.miles, 7); XCTAssertEqual(old.offer.items, 16)
+        XCTAssertNotEqual(read(["Batch items modified", "$31.10 estimated earnings", "40 items (51 units)", "Continue shopping"])?.hasButton, true)
+    }
+
+    func testGrubhubCards() throws {
+        let r = try XCTUnwrap(read(["Maple Subs", "4200 Hill Rd Ste 9,", "Springfield", "1 order | 11.2 mi total", "$12.35", "Accept", "Reject"]))
+        XCTAssertEqual(r.offer.pay, 12.35); XCTAssertEqual(r.offer.miles, 11.2); XCTAssertTrue(r.hasButton)
+        let c = try XCTUnwrap(read(["Reject", "Food delivery", "Harbor Pizza", "$17.60", "$12.40 + $5.20 tip", "2.4", "31", "$7.33", "miles", "minutes", "per mile", "Accept"]))
+        XCTAssertEqual(c.offer.pay, 17.60); XCTAssertEqual(c.offer.miles, 2.4); XCTAssertEqual(c.offer.minutes, 31)
+        XCTAssertTrue(c.offer.includesTip); XCTAssertEqual(c.offer.store, "Harbor Pizza")
+    }
+
+    func testDoorDashCountdownButton() throws {
+        let r = try XCTUnwrap(read(["$16.20", "Guaranteed (incl. tips)", "14.1 mi", "Deliver by 8:03 PM", "Pickup", "Hillside Diner", "Customer dropoff", "Accept 23"]))
+        XCTAssertTrue(r.hasButton); XCTAssertEqual(r.offer.pay, 16.20); XCTAssertEqual(r.offer.store, "Hillside Diner")
+        XCTAssertEqual(AppSense.platform(["$16.20", "guaranteed (incl. tips)"]), .doorDash)
+    }
+
     func testEstimateOnTheTripPage() {
         XCTAssertEqual(TripReader.estimate(["Your Earnings", "$8.20", "The estimate for this trip, including", "any upfront tip, was $7.90."]), 7.90)
         XCTAssertNil(TripReader.estimate(["Your Earnings", "$8.20"]))
@@ -71,9 +97,11 @@ final class RealLayoutTests: XCTestCase {
             let lines = try TextReader.lines(in: img)
             let r = read(lines)
             func n(_ d: Double?) -> String { d.map { String($0) } ?? "-" }
-            print("PICTURE \(f): lines=\(lines.count) trip=\(OfferParser.isPastTrip(lines.map { $0.lowercased() }))",
+            let lower = lines.map { $0.lowercased() }
+            print("PICTURE \(f): app=\(AppSense.platform(lower)?.rawValue ?? "-") earnings=\(EarningsReader.isEarningsPage(lower)) lines=\(lines.count) trip=\(OfferParser.isPastTrip(lines.map { $0.lowercased() }))",
                   "announce=\(r?.hasButton == true && r!.confidence >= 0.6) pay=\(n(r?.offer.pay)) min=\(n(r?.offer.minutes))",
-                  "mi=\(n(r?.offer.miles)) orders=\(r?.offer.stops ?? 0) store=\(r?.offer.store ?? "-")")
+                  "mi=\(n(r?.offer.miles)) orders=\(r?.offer.stops ?? 0) store=\(r?.offer.store ?? "-") items=\(r?.offer.items ?? 0)")
+            if r?.hasButton != true { print("PICTURE \(f) TEXT: \(lines.joined(separator: " | ").prefix(500))") }
         }
     }
     #endif

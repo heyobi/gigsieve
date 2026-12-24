@@ -6,6 +6,9 @@ on:
       only:
         description: 'Run one device only (iphone, ipad, duo-outer, duo-inner); empty for all'
         default: ''
+      appearance:
+        description: 'light or dark'
+        default: 'light'
 
 jobs:
   shots:
@@ -32,6 +35,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO | tail -n 30
       - if: inputs.only == '' || inputs.only == matrix.id
         name: Take the screenshots
+        env: { APPEARANCE: "${{ inputs.appearance }}" }
         run: bash scripts/sim-shots.sh "${{ matrix.device }}" "shots/${{ matrix.id }}" "${{ matrix.display }}" "${{ matrix.mode }}"
       - if: always() && (inputs.only == '' || inputs.only == matrix.id)
         uses: actions/upload-artifact@v4

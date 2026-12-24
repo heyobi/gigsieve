@@ -45,6 +45,8 @@ public struct Offer: Codable, Equatable, Sendable {
     public var seenAt: Date
     /// The driver also does the shopping: time matters far more than miles there.
     public var isShop: Bool?
+    /// Items to shop for, when the card says so.
+    public var items: Int?
 
     public init(platform: Platform, pay: Double, includesTip: Bool = false, minutes: Double? = nil,
                 miles: Double? = nil, stops: Int = 1, store: String? = nil, deliverByMinutes: Double? = nil,
@@ -58,6 +60,8 @@ public struct Offer: Codable, Equatable, Sendable {
     public var engagedMinutes: Double {
         if let m = minutes, m > 0 { return m }
         if let d = deliverByMinutes, d > 0 { return d }
+        // Shopping cards without a time: about 1.2 minutes an item plus checkout, then the drive.
+        if isShop == true, let n = items { return Double(n) * 1.2 + 10 + (miles ?? 3) * 3.2 }
         if let mi = miles { return max(10, mi * 3.2 + 8) }  // ~19 mph city driving + 8 min handling
         return 30
     }
