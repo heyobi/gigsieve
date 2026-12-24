@@ -13,8 +13,24 @@ public struct DriverProfile: Codable, Sendable {
 
     public enum WeekMode: String, Codable, Sendable, CaseIterable { case auto, below, above }
 
-    /// Fuel + wear per mile, dollars.
-    public var costPerMile: Double
+    /// What a mile costs the driver, in the terms they know.
+    public struct Vehicle: Codable, Sendable, Equatable {
+        public var mpg = 30.0
+        /// Dollars per gallon. Not looked up anywhere: the driver sets it.
+        public var gasPrice = 4.50
+        /// Tires, oil, repairs, lost value.
+        public var wearPerMile = 0.10
+        public init() {}
+        public var costPerMile: Double { gasPrice / max(mpg, 1) + wearPerMile }
+    }
+
+    /// Fuel + wear per mile, dollars. Follows `vehicle`.
+    public private(set) var costPerMile: Double
+    private var car: Vehicle?
+    public var vehicle: Vehicle {
+        get { car ?? Vehicle() }
+        set { car = newValue; costPerMile = newValue.costPerMile }
+    }
     /// Pickup city for the Prop 22 floor (nil = state rate).
     public var city: String?
     /// Is California Prop 22 in force where the driver works?
@@ -99,18 +115,8 @@ public struct Verdict: Equatable, Sendable {
     /// What stays after car costs, in dollars, and the time we expect it to really take.
     public var keep: Double? = nil
     public var realMinutes: Double? = nil
-
-    /// One short spoken sentence.
-    public var spoken: String {
-        let head: String
-        switch kind {
-        case .take: head = "Take it"
-        case .skip: head = "Skip"
-        case .close: head = "Close call"
-        }
-        let rate = String(format: "%.0f dollars an hour", netPerHour)
-        return "\(head). \(rate)." + (reasons.first.map { " \($0)." } ?? "")
-    }
+    /// Off for whole blocks, where the time includes the way to the station.
+    public var speaksMinutes = true
 }
 
 /// V(o) = Now − Opp − Penalty  (see RESEARCH.md §5). Pure function, no I/O.
@@ -146,7 +152,7 @@ public struct ValueModel: Sendable {
         return Verdict(kind: perHour >= bar ? .take : (perHour < bar * 0.9 ? .skip : .close), value: perHour / bar - 1,
                        netPerHour: perHour, payPerMile: nil,
                        reasons: [length + " block", String(format: "Counts %.0f minutes to get there. Gas and extra tips not included", p.stationMinutes)],
-                       usedModel: false, realMinutes: o.engagedMinutes + p.stationMinutes)
+                       usedModel: false, realMinutes: o.engagedMinutes + p.stationMinutes, speaksMinutes: false)
     }
 
     /// Time and miles in one number: dollars per real hour after car costs, against the chosen goal.

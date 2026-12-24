@@ -37,6 +37,7 @@ enum Shared {
         /// Real time compared with the card's time, for "shop" and "drive" offers.
         var pace: [String: Double]?
         var speak: Bool
+        var voice: VoiceLanguage?
         var profileJSON: Data
     }
 

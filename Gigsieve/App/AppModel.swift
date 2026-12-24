@@ -21,6 +21,9 @@ final class AppModel: ObservableObject {
     @Published var activePlatform: Platform { didSet { defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot() } }
     @Published var speak: Bool { didSet { defaults.set(speak, forKey: "speak"); writeSnapshot() } }
 
+    /// Nil: the phone's language.
+    @Published var voice: VoiceLanguage? { didSet { defaults.set(voice?.rawValue, forKey: "voice"); writeSnapshot() } }
+
     @Published private(set) var ledger = Ledger()
     /// Made-up history shown on request. Kept in memory only and dropped as soon as watching starts.
     @Published private(set) var showingSample = false
@@ -57,6 +60,7 @@ final class AppModel: ObservableObject {
         plan = Plan(rawValue: d.string(forKey: "plan") ?? "") ?? .free
         weeklyHoursGoal = d.object(forKey: "weeklyHours") as? Double ?? 30
         activePlatform = Platform(rawValue: d.string(forKey: "platform") ?? "") ?? .uberEats
+        voice = d.string(forKey: "voice").flatMap(VoiceLanguage.init)
         speak = d.object(forKey: "speak") as? Bool ?? true
         ledger = LedgerStore.load() ?? Ledger()
         bridge = WatcherBridge(onOffer: { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } },
@@ -68,6 +72,11 @@ final class AppModel: ObservableObject {
         EyeCommand.sessionRunning = { [weak self] in self?.inAppWatching ?? false }
         EyeCommand.isOpen = { [weak self] in self?.eyeOpen ?? false }
         EyeCommand.set = { [weak self] open in self?.setEye(open) }
+    }
+
+    func previewVoice() {
+        let l = voice ?? .best(for: Locale.preferredLanguages)
+        speaker.say(l.sentence(.take, perHour: 27, minutes: 35), in: l)
     }
 
     func refreshToday() {
@@ -183,13 +192,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func handle(lines: [String], platform: Platform, now: Date = Date(), voice: Bool = true) {
+    func handle(lines: [String], platform: Platform, now: Date = Date(), aloud: Bool = true) {
         let read = platform == .amazonFlex ? BlockReader.blocks(lines).first?.offer(at: now)
             : parser.parse(lines: lines, platform: platform, now: now)?.offer
         guard let offer = read else { return }
         let verdict = decide(offer, now: now)
         last = (offer, verdict, lines)
-        if speak && voice { speaker.say(verdict) }
+        if speak && aloud { speaker.say(verdict, in: voice) }
         Haptics.verdict(verdict.kind)
     }
 
@@ -197,7 +206,7 @@ final class AppModel: ObservableObject {
         watching = true
         if showingSample { hideSample() }
         // The watcher already spoke the verdict; the app only shows it and records the offer.
-        handle(lines: text.lines, platform: activePlatform, now: text.at, voice: false)
+        handle(lines: text.lines, platform: activePlatform, now: text.at, aloud: false)
         if let last { liveActivity.show(offer: last.offer, verdict: last.verdict) }
         if let o = last?.offer, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
         refreshToday()
@@ -277,7 +286,7 @@ final class AppModel: ObservableObject {
             tipShare[g] = ledger.tipShareAboveFloor(group: g)
         }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
-                                          regimeA: regimeA, tipShare: tipShare, pace: ["shop": pace(shop: true), "drive": pace(shop: false)], speak: speak,
+                                          regimeA: regimeA, tipShare: tipShare, pace: ["shop": pace(shop: true), "drive": pace(shop: false)], speak: speak, voice: voice,
                                           profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())
         try? JSONEncoder().encode(snap).write(to: Shared.snapshotURL, options: .atomic)
     }

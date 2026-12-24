@@ -12,12 +12,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         synth.delegate = self
     }
 
-    func say(_ v: Verdict) {
+    /// Nil language: the phone's own.
+    func say(_ v: Verdict, in language: VoiceLanguage?) {
+        let l = language ?? .best(for: Locale.preferredLanguages)
+        say(v.spoken(in: l), in: l)
+    }
+
+    func say(_ sentence: String, in l: VoiceLanguage) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt,
                                                          options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         synth.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: v.spoken)
+        let u = AVSpeechUtterance(string: sentence)
+        u.voice = AVSpeechSynthesisVoice(language: l.rawValue)
         u.rate = 0.55
         synth.speak(u)
     }

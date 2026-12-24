@@ -1,3 +1,4 @@
+import AVFoundation
 import OfferKit
 import SwiftUI
 
@@ -23,7 +24,29 @@ struct SettingsView: View {
                          : "Dollars per hour after car costs. Time and miles both count.")
                 }
                 Section {
+                    Stepper(value: $model.profile.vehicle.mpg, in: 8...120, step: 1) {
+                        LabeledContent("My car", value: String(format: "%.0f mpg", model.profile.vehicle.mpg))
+                    }
+                    Stepper(value: $model.profile.vehicle.gasPrice, in: 2...9, step: 0.1) {
+                        LabeledContent("Gas price", value: String(format: "$%.2f", model.profile.vehicle.gasPrice))
+                    }
+                } footer: {
+                    Text(String(format: "About $%.2f a mile, with $%.2f for tires, oil and wear.",
+                                model.profile.costPerMile, model.profile.vehicle.wearPerMile))
+                }
+                Section {
                     Toggle("Say it out loud", isOn: $model.speak)
+                    if model.speak {
+                        Picker("Voice language", selection: $model.voice) {
+                            Text("Same as iPhone").tag(VoiceLanguage?.none)
+                            ForEach(VoiceLanguage.allCases.filter { AVSpeechSynthesisVoice(language: $0.rawValue) != nil }, id: \.self) {
+                                Text($0.name).tag(VoiceLanguage?.some($0))
+                            }
+                        }
+                        Button("Hear an example", systemImage: "speaker.wave.2") { model.previewVoice() }
+                    }
+                }
+                Section {
                     Toggle("I drive in California (Prop 22)", isOn: $model.profile.prop22)
                 }
                 Section {
@@ -88,8 +111,8 @@ struct AdvancedView: View {
                 Stepper(value: Binding(get: { model.profile.shopPace ?? 1 }, set: { model.profile.shopPace = $0 }), in: 0.8...2, step: 0.05) {
                     LabeledContent("Shopping takes me", value: pace)
                 }
-                Stepper(value: $model.profile.costPerMile, in: 0.05...0.8, step: 0.01) {
-                    LabeledContent("Fuel + wear per mile", value: String(format: "$%.2f", model.profile.costPerMile))
+                Stepper(value: $model.profile.vehicle.wearPerMile, in: 0...0.5, step: 0.01) {
+                    LabeledContent("Tires, oil, wear per mile", value: String(format: "$%.2f", model.profile.vehicle.wearPerMile))
                 }
                 Stepper(value: Binding(get: { model.profile.stationMinutes }, set: { model.profile.blockTravelMinutes = $0 }), in: 0...60, step: 5) {
                     LabeledContent("Way to an Amazon station", value: String(format: "%.0f min", model.profile.stationMinutes))

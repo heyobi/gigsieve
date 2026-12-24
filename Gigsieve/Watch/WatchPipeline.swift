@@ -166,7 +166,7 @@ final class WatchPipeline {
         var o = offer
         o.platform = Platform(rawValue: snap.platform) ?? .other
         let verdict = Self.verdict(o, snap: snap, now: now)
-        speaker.say(verdict)
+        speaker.say(verdict, in: snap.voice)
     }
 
     static func verdict(_ o: Offer, snap: Shared.ContextSnapshot, now: Date) -> Verdict {
