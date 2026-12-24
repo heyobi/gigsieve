@@ -3,6 +3,21 @@ import XCTest
 
 /// Invented stations and amounts; `testListWithNameAboveTimeAndPay` follows the real page's order of lines.
 final class BlockReaderTests: XCTestCase {
+    func testScrolledListWithoutItsHeading() {
+        var page = ["Offers", "Saturday, 12/5"]
+        let rows = [("05:15 - 08:45", "3 hr 30 min", "$88"), ("05:30 - 09:00", "3 hr 30 min", "$88"), ("06:00 - 09:00", "3 hr", "$110"),
+                    ("06:00 - 09:30", "3 hr 30 min", "$88"), ("06:15 - 09:15", "3 hr", "$45"), ("06:15 - 09:45", "3 hr 30 min", "$88")]
+        for r in rows { page += ["Northtown CA (NXT1) - Sub Same-Day", r.0, r.2, r.1] }
+        // The last row is half hidden behind the button.
+        page += ["Northtown CA (NXT1) - Sub Same-Day", "Refresh"]
+        let b = BlockReader.blocks(page)
+        XCTAssertEqual(b.map(\.pay), [88, 88, 110, 88, 45, 88])
+        XCTAssertEqual(b.map(\.minutes), [210, 210, 180, 210, 180, 210])
+        XCTAssertEqual(BlockReader.verdicts(b, profile: DriverProfile()).firstIndex(of: .skip), 4)
+        XCTAssertEqual(AppSense.platform(page.map { $0.lowercased() }), .amazonFlex)
+        XCTAssertNil(AppSense.platform(["offers", "10% off groceries", "refresh"]))
+    }
+
     func testListSummaryForAShortBlockUnderTheGoal() {
         let page = ["Instant offer map", "You're offline", "Filter", "0 of 1 offer", "Orders (Any)", "Stations (4)", "Length (2)",
                     "We don't have any offers that match your filters. To see more", "offers, try changing your filters.", "Show other offers",
