@@ -206,12 +206,36 @@ async function profile(serial, profileName) {
   output('profile_uuid', prof.attributes.uuid);
 }
 
+// TestFlight crash reports of the last builds, encrypted for the given public key (base64 DER): CI logs and files of a
+// public repository can be read by anyone. The tester's name and address are never asked for.
+async function crashes(publicKey, file) {
+  const app = (await api('GET', `/v1/apps?filter[bundleId]=${encodeURIComponent(env('BUNDLE_ID'))}`)).data[0];
+  const r = await api('GET', `/v1/apps/${app.id}/betaFeedbackCrashSubmissions?limit=10&sort=-createdDate&include=build`
+    + '&fields[betaFeedbackCrashSubmissions]=createdDate,comment,deviceModel,osVersion,appUptimeInMilliseconds,build&fields[builds]=version');
+  const out = [];
+  for (const c of r.data) {
+    const log = await api('GET', `/v1/betaFeedbackCrashSubmissions/${c.id}/crashLog`).catch((e) => ({ error: e.message }));
+    const build = (r.included || []).find((b) => b.id === c.relationships?.build?.data?.id);
+    out.push({ ...c.attributes, build: build?.attributes.version, log: log.data?.attributes.logText || log.error });
+  }
+  const key = crypto.randomBytes(32), iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([c.update(JSON.stringify(out)), c.final()]);
+  const pub = crypto.createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
+  fs.writeFileSync(file, JSON.stringify({
+    key: crypto.publicEncrypt({ key: pub, oaepHash: 'sha256' }, key).toString('base64'),
+    iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64'),
+  }));
+  console.log(`${out.length} reports`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const commands = {
   'ensure-ids': () => ensureIds(args),
   'ensure-app': () => ensureApp(),
   'next-build-number': () => nextBuildNumber(args[0], args[1]),
   profile: () => profile(args[0], args[1]),
+  crashes: () => crashes(args[0], args[1]),
 };
 if (!commands[cmd]) fail(`Bilinmeyen komut: ${cmd}`);
 commands[cmd]().catch((e) => fail(e.message));

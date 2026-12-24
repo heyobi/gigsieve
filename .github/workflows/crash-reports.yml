@@ -1,0 +1,25 @@
+name: Crash reports
+
+# Fetches TestFlight crash reports, encrypted for whoever holds the private key to the given public key.
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: 'RSA public key (base64 DER)'
+        required: true
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BUNDLE_ID: com.heyobi.gigsieve
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      PUBLIC_KEY: ${{ inputs.public_key }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/asc.cjs crashes "$PUBLIC_KEY" crashes.json
+      - uses: actions/upload-artifact@v4
+        with: { name: crashes, path: crashes.json, retention-days: 1 }
