@@ -1,0 +1,84 @@
+import XCTest
+
+/// Drives the Dynamic Island panel on a simulated iPhone, the way a driver would: other app in front, hold the island.
+final class PanelTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private var stop: XCUIElement { springboard.buttons["Stop watching and close this panel"] }
+
+    override func setUp() {
+        continueAfterFailure = false
+        app.launchArguments = ["-fakewatch"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Close the eye"].waitForExistence(timeout: 20), "the session did not start")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func holdIsland() {
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
+        sleep(1)
+    }
+
+    func testStopButtonRemovesThePanel() {
+        holdIsland()
+        shot("1-panel-open")
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), springboard.debugDescription)
+        stop.tap()
+        sleep(3)
+        shot("2-after-stop")
+        XCTAssertFalse(stop.exists)
+        holdIsland()
+        shot("3-hold-again")
+        XCTAssertFalse(stop.exists, "the panel is still there")
+        XCTAssertNotEqual(app.state, .runningForeground, "stopping must not open the app")
+    }
+
+    func testEyeAndPlatformButtons() {
+        holdIsland()
+        let close = springboard.buttons["Close the eye"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), springboard.debugDescription)
+        close.tap()
+        XCTAssertTrue(springboard.buttons["Open the eye"].waitForExistence(timeout: 5))
+        shot("1-eye-closed")
+        let uber = springboard.buttons["Reading Uber Eats. Switch delivery app"]
+        XCTAssertTrue(uber.exists, springboard.debugDescription)
+        uber.tap()
+        XCTAssertTrue(springboard.buttons["Reading Amazon Flex. Switch delivery app"].waitForExistence(timeout: 5))
+        shot("2-flex")
+        XCTAssertNotEqual(app.state, .runningForeground)
+    }
+
+    func testOfferOpensThePanel() {
+        let word = springboard.staticTexts["TAKE"]
+        let seen = word.waitForExistence(timeout: 20)
+        shot("1-offer")
+        XCTAssertTrue(seen, springboard.debugDescription)
+    }
+
+    func testClosingTheAppRemovesThePanel() {
+        // Open the app switcher and throw the app away.
+        let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.998))
+        let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        bottom.press(forDuration: 0.05, thenDragTo: middle, withVelocity: .slow, thenHoldForDuration: 1)
+        sleep(1)
+        shot("1-switcher")
+        middle.press(forDuration: 0.02, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)),
+                     withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(3)
+        shot("2-closed")
+        XCTAssertEqual(app.state, .notRunning, "the test did not manage to close the app")
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        holdIsland()
+        shot("3-hold-island")
+        XCTAssertFalse(stop.exists, "the panel outlived the app")
+    }
+}

@@ -3,7 +3,7 @@ name: iOS → TestFlight
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'store/**', 'docs/**', 'tools/**', 'scripts/sim-*.sh', 'scripts/icon.py', '.github/workflows/screenshots.yml', '.gitignore']
+    paths-ignore: ['**.md', 'store/**', 'docs/**', 'tools/**', 'scripts/sim-*.sh', 'scripts/icon.py', '.github/workflows/screenshots.yml', '.github/workflows/panel-tests.yml', 'PanelTests/**', '.gitignore']
   pull_request:
   workflow_dispatch:
 

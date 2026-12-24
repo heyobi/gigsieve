@@ -3,6 +3,9 @@ import Foundation
 import UIKit
 #if !targetEnvironment(simulator)
 import ScreenCaptureKit
+#else
+import CoreImage
+import OfferKit
 #endif
 
 enum WatchState {
@@ -122,13 +125,59 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     }
 }
 #else
-/// The simulator SDK has no ScreenCaptureKit; the demo cards cover the rest of the pipeline there.
+/// The simulator SDK has no ScreenCaptureKit. With the launch argument `-fakewatch` (PanelTests) drawn offer cards are
+/// fed to the real pipeline instead: everything after the capture itself runs as on a phone.
 @available(iOS 27.0, *)
 final class ScreenWatcher {
     private let onState: (WatchState) -> Void
+    private var pipeline: WatchPipeline?
+    private var feed: Task<Void, Never>?
+    private var background = UIBackgroundTaskIdentifier.invalid
+
     init(onState: @escaping (WatchState) -> Void) { self.onState = onState }
-    func start() { onState(.stopped(error: "Screen watching needs a real iPhone.")) }
-    func stop() { onState(.stopped(error: nil)) }
-    func setPaused(_ p: Bool) {}
+
+    @MainActor
+    func start() {
+        guard ProcessInfo.processInfo.arguments.contains("-fakewatch") else {
+            onState(.stopped(error: "Screen watching needs a real iPhone."))
+            return
+        }
+        let p = WatchPipeline(source: .inApp, fast: false)
+        pipeline = p
+        // Stands in for the screen-capture background mode: about 30 seconds in the background.
+        background = UIApplication.shared.beginBackgroundTask(withName: "fakewatch")
+        onState(.running)
+        feed = Task.detached {
+            let map = Self.buffer(CardRenderer.screen(nil)), offer = Self.buffer(CardRenderer.screen(SampleCard.all[0]))
+            let t0 = Date()
+            while !Task.isCancelled {
+                if let b = Date().timeIntervalSince(t0) < 8 ? map : offer { p.process(b, orientation: .up) }
+                try? await Task.sleep(for: .seconds(0.5))
+            }
+        }
+    }
+
+    @MainActor
+    func stop() {
+        feed?.cancel()
+        pipeline?.finish()
+        pipeline = nil
+        onState(.stopped(error: nil))
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
+
+    @MainActor
+    func setPaused(_ p: Bool) { pipeline?.setPaused(p) }
+
+    private static func buffer(_ image: CGImage?) -> CVPixelBuffer? {
+        guard let image else { return nil }
+        var b: CVPixelBuffer?
+        CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &b)
+        guard let b else { return nil }
+        CIContext().render(CIImage(cgImage: image), to: b)
+        return b
+    }
 }
 #endif

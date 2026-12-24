@@ -22,6 +22,14 @@ struct GigsieveApp: App {
             RootView()
                 .environmentObject(model)
                 .task { await ShotsTour.runIfRequested(model) }
+                #if targetEnvironment(simulator)
+                .task {
+                    guard ProcessInfo.processInfo.arguments.contains("-fakewatch") else { return }
+                    model.consented = true
+                    model.activePlatform = .uberEats
+                    model.setEye(true)
+                }
+                #endif
         }
     }
 }

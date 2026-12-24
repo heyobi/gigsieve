@@ -125,7 +125,24 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  PanelTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PanelTests]
+    dependencies:
+      - target: Gigsieve
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.gigsieve.paneltests
 schemes:
+  PanelTests:
+    build:
+      targets:
+        Gigsieve: [test]
+        PanelTests: [test]
+    test:
+      targets: [PanelTests]
   Gigsieve:
     build:
       targets:
