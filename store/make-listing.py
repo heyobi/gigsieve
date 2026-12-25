@@ -88,7 +88,7 @@ IAP = {'en-US': dict(name='Gigsieve Pro', description='Store memory, shift resul
        'es-MX': dict(name='Gigsieve Pro', description='Tiendas, turnos y mejores horas. Un solo pago.')}
 for t in IAP.values(): assert len(t['name']) <= 30 and len(t['description']) <= 55, len(t['description'])
 IAP_NOTE = 'One-time unlock. Open it with "See Pro" on the Live tab or Settings > Gigsieve Pro. Everything the app does for a single offer is free.'
-REVIEW = '''1. VIDEO: a screen recording from a real iPhone is attached.
+REVIEW = '''1. VIDEO: a video of the app on a real iPhone is attached. It was filmed with a second device, because the iOS screen recorder and the screen capture of this app conflict when both are on.
 
 2. PURPOSE AND AUDIENCE: Gigsieve helps delivery drivers in the United States judge the offers their delivery app shows them. It reads the offer card on the screen and says TAKE, SKIP or CLOSE CALL, with the dollars per hour after gas and car wear. It is a calculator that gives advice: it never taps, accepts, declines or automates anything, and never asks for a login of another service.
 
