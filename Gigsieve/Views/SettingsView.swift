@@ -211,6 +211,7 @@ struct ConsentView: View {
                 Point(icon: "hand.raised", text: "Advice only. Gigsieve never taps, accepts or declines for you, and never asks for your driver login.")
                 Point(icon: "checkmark.seal", text: "You decide. Your app's own rules and ratings still apply.")
             }
+            Text("Where do you drive?").font(.headline)
             HStack { PlacePicker().labelsHidden() }.pickerStyle(.menu).buttonStyle(.bordered)
             Spacer()
             Button {
