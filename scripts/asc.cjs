@@ -256,6 +256,126 @@ async function storeState() {
   await show('builds', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=3`, (r) => r.data.map((b) => [b.attributes.version, b.attributes.processingState, b.attributes.usesNonExemptEncryption]));
 }
 
+// Fills the App Store record from store/listing.json: texts, category, age rating, price, country, Pro and pictures.
+// Submits nothing. Can be run again: what exists is updated. The review contact is copied from an earlier app of the
+// same account and never printed.
+async function storeSetup(buildNumber, contactApp) {
+  const { texts, iap, review } = JSON.parse(fs.readFileSync('store/listing.json', 'utf8'));
+  const rel = (type, id) => ({ data: { type, id } });
+  const app = (await api('GET', `/v1/apps?filter[bundleId]=${encodeURIComponent(env('BUNDLE_ID'))}`)).data[0].id;
+  const version = (await api('GET', `/v1/apps/${app}/appStoreVersions`)).data.find((v) => v.attributes.appStoreState === 'PREPARE_FOR_SUBMISSION');
+  const info = (await api('GET', `/v1/apps/${app}/appInfos`)).data.find((i) => i.attributes.appStoreState === 'PREPARE_FOR_SUBMISSION');
+  if (!version || !info) fail('No version in preparation.');
+  const problems = [];
+  const step = async (name, f) => {
+    try { await f(); console.log(`ok   ${name}`); } catch (e) { problems.push(name); console.log(`FAIL ${name}: ${e.message.slice(0, 600)}`); }
+  };
+  const page = 'https://github.com/heyobi/gigsieve';
+  await step('app', () => api('PATCH', `/v1/apps/${app}`, { data: { type: 'apps', id: app, attributes: { contentRightsDeclaration: 'DOES_NOT_USE_THIRD_PARTY_CONTENT' } } }));
+  await step('category', () => api('PATCH', `/v1/appInfos/${info.id}`, { data: { type: 'appInfos', id: info.id, relationships: { primaryCategory: rel('appCategories', 'PRODUCTIVITY'), secondaryCategory: rel('appCategories', 'BUSINESS') } } }));
+  await step('version', () => api('PATCH', `/v1/appStoreVersions/${version.id}`, { data: { type: 'appStoreVersions', id: version.id, attributes: { versionString: '1.0.0', copyright: '2026 heyobi', releaseType: 'AFTER_APPROVAL' } } }));
+  for (const [locale, t] of Object.entries(texts)) {
+    await step(`name ${locale}`, async () => {
+      const a = { name: t.name, subtitle: t.subtitle, privacyPolicyUrl: `${page}/blob/main/PRIVACY.md` };
+      const l = (await api('GET', `/v1/appInfos/${info.id}/appInfoLocalizations`)).data.find((x) => x.attributes.locale === locale);
+      if (l) await api('PATCH', `/v1/appInfoLocalizations/${l.id}`, { data: { type: 'appInfoLocalizations', id: l.id, attributes: a } });
+      else await api('POST', '/v1/appInfoLocalizations', { data: { type: 'appInfoLocalizations', attributes: { locale, ...a }, relationships: { appInfo: rel('appInfos', info.id) } } });
+    });
+    await step(`text ${locale}`, async () => {
+      const a = { description: t.description, keywords: t.keywords, promotionalText: t.promo, supportUrl: `${page}/issues`, marketingUrl: page };
+      const l = (await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`)).data.find((x) => x.attributes.locale === locale);
+      if (l) await api('PATCH', `/v1/appStoreVersionLocalizations/${l.id}`, { data: { type: 'appStoreVersionLocalizations', id: l.id, attributes: a } });
+      else await api('POST', '/v1/appStoreVersionLocalizations', { data: { type: 'appStoreVersionLocalizations', attributes: { locale, ...a }, relationships: { appStoreVersion: rel('appStoreVersions', version.id) } } });
+    });
+  }
+  await step('age rating', async () => {
+    const d = (await api('GET', `/v1/appInfos/${info.id}/ageRatingDeclaration`)).data;
+    const a = {};
+    for (const k of ['alcoholTobaccoOrDrugUseOrReferences', 'contests', 'gamblingSimulated', 'gunsOrOtherWeapons', 'horrorOrFearThemes', 'matureOrSuggestiveThemes', 'medicalOrTreatmentInformation', 'profanityOrCrudeHumor', 'sexualContentGraphicAndNudity', 'sexualContentOrNudity', 'violenceCartoonOrFantasy', 'violenceRealistic', 'violenceRealisticProlongedGraphicOrSadistic']) a[k] = 'NONE';
+    for (const k of ['gambling', 'unrestrictedWebAccess', 'lootBox', 'messagingAndChat', 'parentalControls', 'ageAssurance', 'userGeneratedContent', 'advertising', 'healthOrWellnessTopics', 'socialMedia', 'datingAndRelationships', 'sharedLocation']) if (k in d.attributes) a[k] = false;
+    await api('PATCH', `/v1/ageRatingDeclarations/${d.id}`, { data: { type: 'ageRatingDeclarations', id: d.id, attributes: a } });
+  });
+  await step('free app', async () => {
+    const pts = (await api('GET', `/v1/apps/${app}/appPricePoints?filter[territory]=USA&limit=5`)).data;
+    const free = pts.find((x) => Number(x.attributes.customerPrice) === 0);
+    await api('POST', '/v1/appPriceSchedules', {
+      data: { type: 'appPriceSchedules', relationships: { app: rel('apps', app), baseTerritory: rel('territories', 'USA'), manualPrices: { data: [{ type: 'appPrices', id: '${p}' }] } } },
+      included: [{ type: 'appPrices', id: '${p}', attributes: { startDate: null }, relationships: { appPricePoint: rel('appPricePoints', free.id) } }],
+    });
+  });
+  await step('United States only', async () => {
+    if (await api('GET', `/v1/apps/${app}/appAvailabilityV2`).catch(() => null)) return;
+    const all = (await api('GET', '/v1/territories?limit=200')).data.map((t) => t.id);
+    await api('POST', '/v2/appAvailabilities', {
+      data: { type: 'appAvailabilities', attributes: { availableInNewTerritories: false }, relationships: { app: rel('apps', app), territoryAvailabilities: { data: all.map((t) => ({ type: 'territoryAvailabilities', id: `\${${t}}` })) } } },
+      included: all.map((t) => ({ type: 'territoryAvailabilities', id: `\${${t}}`, attributes: { available: t === 'USA' }, relationships: { territory: rel('territories', t) } })),
+    });
+  });
+  const upload = async (type, file, relationships, name) => {
+    const bytes = fs.readFileSync(file);
+    const r = (await api('POST', `/v1/${type}`, { data: { type, attributes: { fileName: name || path.basename(file), fileSize: bytes.length }, relationships } })).data;
+    for (const o of r.attributes.uploadOperations) {
+      const res = await fetch(o.url, { method: o.method, headers: Object.fromEntries(o.requestHeaders.map((h) => [h.name, h.value])), body: bytes.subarray(o.offset, o.offset + o.length) });
+      if (!res.ok) throw new Error(`upload ${file} ${res.status}`);
+    }
+    await api('PATCH', `/v1/${type}/${r.id}`, { data: { type, id: r.id, attributes: { uploaded: true, sourceFileChecksum: crypto.createHash('md5').update(bytes).digest('hex') } } });
+  };
+  let pro;
+  await step('Pro', async () => {
+    const productId = `${env('BUNDLE_ID')}.pro`;
+    pro = (await api('GET', `/v1/apps/${app}/inAppPurchasesV2`)).data.find((x) => x.attributes.productId === productId)
+      || (await api('POST', '/v2/inAppPurchases', { data: { type: 'inAppPurchases', attributes: { name: 'Gigsieve Pro', productId, inAppPurchaseType: 'NON_CONSUMABLE', familySharable: true, reviewNote: iap.note }, relationships: { app: rel('apps', app) } } })).data;
+  });
+  if (pro) {
+    await step('Pro texts', async () => {
+      const have = (await api('GET', `/v2/inAppPurchases/${pro.id}/inAppPurchaseLocalizations`)).data;
+      for (const [locale, t] of Object.entries(iap.texts)) {
+        const l = have.find((x) => x.attributes.locale === locale);
+        if (l) await api('PATCH', `/v1/inAppPurchaseLocalizations/${l.id}`, { data: { type: 'inAppPurchaseLocalizations', id: l.id, attributes: t } });
+        else await api('POST', '/v1/inAppPurchaseLocalizations', { data: { type: 'inAppPurchaseLocalizations', attributes: { locale, ...t }, relationships: { inAppPurchaseV2: rel('inAppPurchases', pro.id) } } });
+      }
+    });
+    await step(`Pro price ${iap.price}`, async () => {
+      let url = `/v2/inAppPurchases/${pro.id}/pricePoints?filter[territory]=USA&limit=200`, point;
+      while (url && !point) { const r = await api('GET', url); point = r.data.find((x) => x.attributes.customerPrice === iap.price); url = r.links?.next; }
+      await api('POST', '/v1/inAppPurchasePriceSchedules', {
+        data: { type: 'inAppPurchasePriceSchedules', relationships: { inAppPurchase: rel('inAppPurchases', pro.id), baseTerritory: rel('territories', 'USA'), manualPrices: { data: [{ type: 'inAppPurchasePrices', id: '${p}' }] } } },
+        included: [{ type: 'inAppPurchasePrices', id: '${p}', attributes: { startDate: null }, relationships: { inAppPurchasePricePoint: rel('inAppPurchasePricePoints', point.id), inAppPurchaseV2: rel('inAppPurchases', pro.id) } }],
+      });
+    });
+    await step('Pro country', () => api('POST', '/v1/inAppPurchaseAvailabilities', { data: { type: 'inAppPurchaseAvailabilities', attributes: { availableInNewTerritories: false }, relationships: { inAppPurchase: rel('inAppPurchases', pro.id), availableTerritories: { data: [{ type: 'territories', id: 'USA' }] } } } }));
+    await step('Pro review picture', async () => {
+      const old = await api('GET', `/v2/inAppPurchases/${pro.id}/appStoreReviewScreenshot`).catch(() => null);
+      if (old?.data) return;
+      await upload('inAppPurchaseAppStoreReviewScreenshots', 'store/pro-review.png', { inAppPurchaseV2: rel('inAppPurchases', pro.id) });
+    });
+  }
+  await step('review contact and note', async () => {
+    const mine = await api('GET', `/v1/appStoreVersions/${version.id}/appStoreReviewDetail`).catch(() => null);
+    const v = (await api('GET', `/v1/apps/${contactApp}/appStoreVersions?limit=1&include=appStoreReviewDetail`));
+    const c = (v.included || []).find((x) => x.type === 'appStoreReviewDetails').attributes;
+    const a = { contactFirstName: c.contactFirstName, contactLastName: c.contactLastName, contactPhone: c.contactPhone, contactEmail: c.contactEmail, demoAccountRequired: false, notes: review };
+    if (mine?.data) await api('PATCH', `/v1/appStoreReviewDetails/${mine.data.id}`, { data: { type: 'appStoreReviewDetails', id: mine.data.id, attributes: a } });
+    else await api('POST', '/v1/appStoreReviewDetails', { data: { type: 'appStoreReviewDetails', attributes: a, relationships: { appStoreVersion: rel('appStoreVersions', version.id) } } });
+  });
+  await step('pictures', async () => {
+    const loc = (await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`)).data.find((x) => x.attributes.locale === 'en-US').id;
+    for (const [dir, type] of [['iphone', 'APP_IPHONE_61'], ['ipad', 'APP_IPAD_PRO_3GEN_129'], ['duo', 'APP_IPHONE_DUO']]) {
+      if (!fs.existsSync(`store/screens/${dir}`)) continue;
+      const set = (await api('GET', `/v1/appStoreVersionLocalizations/${loc}/appScreenshotSets`)).data.find((x) => x.attributes.screenshotDisplayType === type)
+        || (await api('POST', '/v1/appScreenshotSets', { data: { type: 'appScreenshotSets', attributes: { screenshotDisplayType: type }, relationships: { appStoreVersionLocalization: rel('appStoreVersionLocalizations', loc) } } })).data;
+      for (const o of (await api('GET', `/v1/appScreenshotSets/${set.id}/appScreenshots`)).data) await api('DELETE', `/v1/appScreenshots/${o.id}`);
+      for (const f of fs.readdirSync(`store/screens/${dir}`).sort()) await upload('appScreenshots', `store/screens/${dir}/${f}`, { appScreenshotSet: rel('appScreenshotSets', set.id) });
+    }
+  });
+  if (buildNumber) await step(`build ${buildNumber}`, async () => {
+    const b = (await api('GET', `/v1/builds?filter[app]=${app}&filter[version]=${buildNumber}`)).data[0];
+    if (b?.attributes.processingState !== 'VALID') throw new Error('not ready');
+    await api('PATCH', `/v1/appStoreVersions/${version.id}/relationships/build`, { data: { type: 'builds', id: b.id } });
+  });
+  if (problems.length) fail(`Not done: ${problems.join(', ')}`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const commands = {
   'ensure-ids': () => ensureIds(args),
@@ -264,6 +384,7 @@ const commands = {
   profile: () => profile(args[0], args[1]),
   crashes: () => crashes(args[0], args[1]),
   'store-state': () => storeState(),
+  'store-setup': () => storeSetup(args[0], args[1]),
 };
 if (!commands[cmd]) fail(`Bilinmeyen komut: ${cmd}`);
 commands[cmd]().catch((e) => fail(e.message));

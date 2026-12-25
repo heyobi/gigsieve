@@ -1,0 +1,55 @@
+"""App Store pictures: a headline over the simulator screenshot. Raw screenshots come from CI and hold invented data only.
+Usage: python -X utf8 store/compose.py <raw dir with st-<device>/ and panel/> <out dir>"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+TEXT = {
+    'panel': ('Take it or skip it?', 'The answer, on top of your delivery app'),
+    '1-take': ('What you really keep', 'Dollars an hour, after gas and car costs'),
+    '2-skip': ('Skip the bad ones', 'With the reason, in plain words'),
+    'blocks': ('A mark for every block', 'See the good one in the list at a glance'),
+    '3b-extra': ('Extra order? Compare', 'The extra, your order, and both together'),
+    '3c-numbers': ('Know your best hours', 'Shifts, waiting time and slow stores'),
+    '4-week': ('Your real week', 'Read from your own earnings page'),
+    '5-rules': ('Three simple goals', 'Works in all 50 states'),
+}
+SETS = {
+    'iphone': [('iphone', n) for n in ('panel', '1-take', '2-skip', 'blocks', '3b-extra', '3c-numbers', '4-week', '5-rules')],
+    'ipad': [('ipad', n) for n in ('1-take', '2-skip', '3b-extra', '3c-numbers', '4-week', '5-rules')],
+    'duo': [('duo-inner', n) for n in ('1-take', '3b-extra', '3c-numbers', '4-week')] + [('duo-outer', n) for n in ('1-take', '2-skip', '3b-extra', '4-week')],
+}
+
+def font(bold, size):
+    return ImageFont.truetype('C:/Windows/Fonts/' + ('segoeuib.ttf' if bold else 'segoeui.ttf'), int(size))
+
+def background(w, h):
+    g = Image.new('RGB', (1, h)); a, b = (16, 122, 128), (5, 38, 46)
+    for y in range(h): g.putpixel((0, y), tuple(int(a[i] + (b[i] - a[i]) * y / (h - 1)) for i in range(3)))
+    return g.resize((w, h)).convert('RGBA')
+
+def compose(raw, name, out):
+    shot = Image.open(raw).convert('RGB'); w, h = shot.size
+    k = min(w, h) / 1206 * (1 if h > w else 0.72)
+    c = background(w, h); d = ImageDraw.Draw(c); y = int((120 if h > w else 60) * k)
+    for text, bold, size, fill in ((TEXT[name][0], True, 104, 'white'), (TEXT[name][1], False, 56, (190, 236, 232))):
+        f = font(bold, size * k)
+        while d.textlength(text, font=f) > w * 0.92: f = font(bold, f.size - 3)
+        d.text(((w - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill); y += int(f.size * 1.35)
+    top = y + int(45 * k); sw = int(w * (0.86 if h > w else 0.74)); sh = int(sw * h / w)
+    # The screenshot runs off the lower edge, so its text stays large enough to read.
+    s = shot.resize((sw, sh), Image.LANCZOS); r = int(min(sw, sh) * 0.09); b = int(12 * k); x = (w - sw) // 2
+    shadow = Image.new('RGBA', c.size, (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle((x - b, top + 14, x + sw + b, top + sh + b), r + b, fill=(0, 0, 0, 150))
+    c.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(int(30 * k))))
+    ImageDraw.Draw(c).rounded_rectangle((x - b, top - b, x + sw + b, top + sh + b), r + b, fill=(14, 18, 22, 255))
+    m = Image.new('L', (sw, sh), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, sw, sh), r, fill=255)
+    c.paste(s, (x, top), m); c.convert('RGB').save(out, quality=93)
+
+for dev, items in SETS.items():
+    (OUT / dev).mkdir(parents=True, exist_ok=True)
+    for i, (src, name) in enumerate(items, 1):
+        raw = RAW / 'panel' / f'{name}.png' if name in ('panel', 'blocks') else RAW / f'st-{src}' / f'{name}.png'
+        compose(raw, name, OUT / dev / f'{i:02d}-{src}-{name}.jpg')
+    print(dev, len(items))

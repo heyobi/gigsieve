@@ -87,4 +87,19 @@ for loc, t in L.items():
 IAP = {'en-US': dict(name='Gigsieve Pro', description='Store memory, shift results, best hours. Once.'),
        'es-MX': dict(name='Gigsieve Pro', description='Tiendas, turnos y mejores horas. Un solo pago.')}
 for t in IAP.values(): assert len(t['name']) <= 30 and len(t['description']) <= 55, len(t['description'])
-pathlib.Path(__file__).with_name('listing.json').write_text(json.dumps(dict(texts=L, iap=IAP), ensure_ascii=False, indent=1), encoding='utf-8')
+IAP_NOTE = 'One-time unlock. Open it with "See Pro" on the Live tab or Settings > Gigsieve Pro. Everything the app does for a single offer is free.'
+REVIEW = '''1. VIDEO: a screen recording from a real iPhone is attached.
+
+2. PURPOSE AND AUDIENCE: Gigsieve helps delivery drivers in the United States judge the offers their delivery app shows them. It reads the offer card on the screen and says TAKE, SKIP or CLOSE CALL, with the dollars per hour after gas and car wear. It is a calculator that gives advice: it never taps, accepts, declines or automates anything, and never asks for a login of another service.
+
+3. HOW TO TRY IT WITHOUT A DRIVER ACCOUNT: choose a state on the first screen and continue. On the Live tab scroll to the sample offers and tap one: a drawn sample card is read by the same on-device text recognition and gets its answer. "Show sample data" on the Week tab fills the other pages with sample data. No account is needed.
+To see screen reading: Live > Start watching, choose to share the whole screen in the system picker, then leave the app. The Dynamic Island shows an open eye. Tap the eye to pause, X to stop.
+
+4. SCREEN CAPTURE: ScreenCaptureKit through the system content-sharing picker, only after the user agrees on the first screen and in the picker, each time. The system indicator and our Live Activity are visible the whole time. Frames are read in memory with the Vision framework and discarded; no image is saved or sent. Background modes: screen-capture for this, audio for the short spoken answer while the driver app is in front. On iOS 26 a ReplayKit broadcast extension does the same work.
+
+5. EXTERNAL SERVICES: none. No server, analytics, ads or AI service. In-app purchase through StoreKit.
+
+6. REGIONS AND REGULATED CONTENT: offered in the United States only. Pay rules (California Prop 22, Seattle, New York City) are public figures shown as estimates, not legal or financial advice. Gigsieve is independent of all delivery companies; their names appear in the app only so that drivers can say which app they use.
+'''
+assert len(REVIEW) <= 4000, len(REVIEW)
+pathlib.Path(__file__).with_name('listing.json').write_text(json.dumps(dict(texts=L, iap=dict(price='14.99', note=IAP_NOTE, texts=IAP), review=REVIEW), ensure_ascii=False, indent=1), encoding='utf-8')
