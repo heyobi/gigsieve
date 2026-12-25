@@ -42,6 +42,29 @@ final class RealLayoutTests: XCTestCase {
         XCTAssertEqual(r?.offer.minutes, 41)
     }
 
+    func testUberGuaranteedCardIsNotDoorDash() throws {
+        let card = ["W ALDER ST", "BLVD", "110", "Y° Delivery (2)", "Exclusive", "10!", "$13.70‹", "24 min • 4.6 mi", "Guaranteed (incl. tip)",
+                    "Taco Barn (1200 W Oak Hwy | 555)", "• S Hill Dr & W Elm St, Springfield", "Accept", "RMAND"]
+        let lower = card.map { $0.lowercased() }
+        XCTAssertEqual(AppSense.platform(lower), .uberEats)
+        XCTAssertEqual(AppSense.platform(lower.map { $0.replacingOccurrences(of: "tip)", with: "tips)") }), .uberEats, "one letter misread")
+        XCTAssertEqual(AppSense.platform(lower.filter { !$0.contains("uaranteed") }), .uberEats, "no line about the tip")
+        XCTAssertEqual(AppSense.platform(["$8.25", "guaranteed (incl. tips)", "4.2 mi", "deliver by 7:42 pm", "accept"]), .doorDash)
+        let r = try XCTUnwrap(read(card))
+        XCTAssertEqual(r.offer.pay, 13.70); XCTAssertEqual(r.offer.minutes, 24); XCTAssertEqual(r.offer.miles, 4.6)
+        XCTAssertEqual(r.offer.stops, 2); XCTAssertEqual(r.offer.store, "Taco Barn"); XCTAssertTrue(r.offer.includesTip)
+        XCTAssertEqual(read(card.filter { $0 != "Accept" })?.hasButton, true, "the button was not read")
+    }
+
+    func testNotesOnTheCardAreNotTheStore() throws {
+        let id = try XCTUnwrap(read(["Delivery", "Exclusive", "$19.30", "37 min • 13.1 mi", "Includes expected tip", "• Must verify ID",
+                                     "Moon & Star Mart", "• N Elm Dr, Springfield", "Accept"]))
+        XCTAssertEqual(id.offer.store, "Moon & Star Mart")
+        let shop = try XCTUnwrap(read(["Shop & Deliver", "Exclusive", "›n", "$20.60", "34 min • 11.8 mi", "Includes expected tip", "20",
+                                       "• 3 items (4 units)", "Corner Drugs (900 N Oak Hwy)", "Pine Dr & Elm Ter, Springfield", "Accept"]))
+        XCTAssertEqual(shop.offer.store, "Corner Drugs"); XCTAssertEqual(shop.offer.items, 3); XCTAssertEqual(shop.offer.isShop, true)
+    }
+
     func testCardThatHidesThePay() {
         // Being tried in some cities. Without an amount there is no verdict, and nothing may be made up.
         XCTAssertNil(read(["Delivery", "Exclusive", "12 mins away", "3.8 mi away", "Salt House", "Main Pl & Oak Ave", "Accept"]))

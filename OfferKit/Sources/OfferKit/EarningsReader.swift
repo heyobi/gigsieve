@@ -232,7 +232,7 @@ public enum AppSense {
         if windows >= 1 && (stations >= 1 || lower.contains("offers") && lower.contains("refresh")) { return .amazonFlex }
         if EarningsReader.isFlexPage(lower) || has(["instant offer map", "amazon flex", "station location", "scheduled to deliver"])
             || has(["stations ("]) && lower.contains(where: { $0.range(of: #"\d+ of \d+ offers?"#, options: .regularExpression) != nil }) { return .amazonFlex }
-        if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro"])
+        if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro"]) || OfferParser.isUberCard(lower)
             || lower.contains(where: { $0.contains("expected tip") || $0.contains("opportunities available") }) { return .uberEats }
         if lower.contains(where: OfferParser.isGuaranteedLine) || has(["doordash pay", "end dash"]) { return .doorDash }
         if has(["batch earnings", "available batches"]) || lower.contains(where: { $0.contains("batch earnings") && !OfferParser.money(in: $0).isEmpty }) { return .instacart }

@@ -81,6 +81,7 @@ public struct OfferParser: Sendable {
                 && l.count >= 3 && l.count <= 40
                 && !Self.totalWords.contains(where: { l.hasPrefix($0) })
                 && !l.contains("tip") && !l.contains("incl") && !l.contains("uaranteed") && !l.contains("pickup")
+                && !l.contains("verify id") && l.range(of: #"^\W*\d+ items?$"#, options: .regularExpression) == nil
         }
         let order = Array(lines.indices.dropFirst(pay.index + 1)) + Array(lines.indices.prefix(pay.index))
         // Two layouts name the store in a fixed place: above "Customer dropoff", or above its street address.
@@ -146,12 +147,29 @@ public struct OfferParser: Sendable {
         lower.contains { $0.contains("expected tip") || $0.contains("includes expected") }
             && lower.contains { $0.contains("total") && minutes(in: $0) != nil && miles([$0]) != nil }
             // Here the button may be out of sight or hard to read; no other page has these together.
+            || lower.contains(where: isUberGuarantee) && lower.contains(where: isTimeThenDistance)
             || lower.contains { isGuaranteedLine($0) || $0 == "doordash pay" } && lower.contains { miles([$0]) != nil }
                 && lower.contains { $0.contains("deliver by") || minutes(in: $0) != nil }
     }
 
     /// "Guaranteed (incl. tips)"
     static func isGuaranteedLine(_ l: String) -> Bool { l.range(of: #"uaranteed\s*\W?incl\S*\s+t[il1]ps"#, options: .regularExpression) != nil }
+
+    /// Uber writes "Guaranteed (incl. tip)", with one tip. DoorDash has "tips".
+    static func isUberGuarantee(_ l: String) -> Bool { l.range(of: #"uaranteed\s*\W?incl\S*\s+t[il1]p(?!s)"#, options: .regularExpression) != nil }
+
+    /// "20 min • 4.1 mi" and "41 min (6.2 mi) total": how Uber cards show the trip, on one line and time first.
+    static func isTimeThenDistance(_ l: String) -> Bool {
+        l.range(of: #"\d\s*(min|mins|hr|hrs)\b.*\d\s*(mi|ml|km)\b"#, options: .regularExpression) != nil
+    }
+
+    /// An Uber offer, told by its own layout. "Tip" may be read as "tips", and some cards show no line about the tip at all.
+    static func isUberCard(_ lower: [String]) -> Bool {
+        if lower.contains(where: isUberGuarantee) { return true }
+        guard lower.contains(where: isTimeThenDistance) else { return false }
+        return lower.contains(where: isGuaranteedLine)
+            || lower.contains("exclusive") && lower.contains(where: isButton) && lower.contains { !money(in: $0).isEmpty }
+    }
 
     /// "$8.40 batch earnings + $4 tip" is worth both together.
     static func withTip(_ l: String) -> [Double]? {
