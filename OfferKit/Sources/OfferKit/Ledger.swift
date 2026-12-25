@@ -179,9 +179,9 @@ public struct Ledger: Sendable {
 
     /// Of what trips paid above their own Prop 22 guarantee, how much was really tip (the rest was high base pay).
     /// 1 until there are enough trips with a known tip.
-    public func tipShareAboveFloor(group: String, table: Prop22Table = .ca2026, minSamples: Int = 5) -> Double {
+    public func tipShareAboveFloor(group: String, table: Prop22Table? = nil, minSamples: Int = 5) -> Double {
         let above = deliveries.filter { $0.platform.prop22Group == group && $0.tipUnknown != true }.compactMap { d -> (Double, Double)? in
-            let extra = d.total - table.floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
+            let extra = d.total - (table ?? .at(d.completedAt)).floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
             return extra > 0.5 ? (extra, min(d.tip, extra)) : nil
         }
         guard above.count >= minSamples else { return 1 }
@@ -198,7 +198,7 @@ public struct Ledger: Sendable {
         return cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d
     }
 
-    public func weekTotals(group: String, weekOf: Date, table: Prop22Table = .ca2026,
+    public func weekTotals(group: String, weekOf: Date, table: Prop22Table? = nil,
                            calendar: Calendar = .current) -> WeekTotals {
         let start = Self.weekStart(weekOf, calendar: calendar)
         let end = start.addingTimeInterval(7 * 86400)
@@ -208,7 +208,7 @@ public struct Ledger: Sendable {
             t.engagedMiles += d.engagedMiles
             t.nonTipPay += d.base + d.promo
             t.tips += d.tip
-            t.floor += table.floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
+            t.floor += (table ?? .at(d.completedAt)).floor(engagedHours: d.engagedMinutes / 60, engagedMiles: d.engagedMiles, city: d.pickupCity)
             t.deliveries += 1
             if d.tipUnknown == true { t.unknownTips += 1 }
         }

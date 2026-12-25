@@ -27,6 +27,7 @@ struct LiveView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Gigsieve")
+            .navigationDestination(isPresented: $model.showNumbers) { NumbersView() }
         }
     }
 }
@@ -59,6 +60,7 @@ struct VerdictCard: View {
                     Chip(icon: "clock", text: time(last.offer, v))
                     if let mi = last.offer.miles { Chip(icon: "road.lanes", text: String(format: "%.1f mi", mi)) }
                 }
+                if model.plan == .pro, let lines = v.compare { CompareLines(lines: lines) }
                 VStack(alignment: .leading, spacing: 6) {
                     // The chips above already say what stays and how long it takes.
                     ForEach(v.reasons.filter { !$0.hasPrefix("You keep") }.prefix(3), id: \.self) { Text($0) }
@@ -93,6 +95,27 @@ struct VerdictCard: View {
         guard o.platform == .amazonFlex else { return String(format: "%.0f min", v.realMinutes ?? o.engagedMinutes) }
         let h = o.engagedMinutes / 60
         return h < 1 ? String(format: "%.0f min", o.engagedMinutes) : "\(h.formatted(.number.precision(.fractionLength(0...2)))) h"
+    }
+}
+
+/// The extra order next to the one it is added to.
+private struct CompareLines: View {
+    var lines: [Verdict.Line]
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+            ForEach(lines, id: \.title) { l in
+                GridRow {
+                    Text(l.title).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(l.pay, format: .currency(code: "USD")).gridColumnAlignment(.trailing)
+                    Text(String(format: "%.0f min", l.minutes)).gridColumnAlignment(.trailing)
+                    Text(String(format: "$%.0f/h", l.perHour)).gridColumnAlignment(.trailing)
+                }
+                .fontWeight(l.title == lines.last?.title ? .bold : .regular)
+            }
+        }
+        .font(.footnote).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+        .padding(12)
+        .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -254,10 +277,19 @@ struct LearnedCard: View {
                 if model.profile.prop22, model.activePlatform != .amazonFlex {
                     row("shield.lefthalf.filled", "Prop 22 week", week(group))
                 }
+                Button { model.showNumbers = true } label: {
+                    HStack {
+                        Label("Last shift, best hours, stores", systemImage: "chart.bar")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                .tint(Theme.accent)
                 Text("Open your finished trips in the delivery app while the eye is open. Everything stays on this phone.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Pro learns how long orders really take you, follows your Prop 22 week, and knows which hours are worth waiting in.")
+                Text("Pro remembers how long each store really takes, shows what every shift paid you per hour, and learns your best hours.\(model.profile.prop22 ? " It follows your Prop 22 week too." : "")")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }

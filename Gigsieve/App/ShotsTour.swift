@@ -10,6 +10,8 @@ enum ShotsTour {
         Task { @MainActor in
             model.consented = false
             await step("0-consent")
+            model.profile.move(to: "CA")
+            model.profile.city = "Los Angeles"
             model.consented = true
             model.speak = false
             model.showSample()
@@ -25,6 +27,14 @@ enum ShotsTour {
             model.playDemo(SampleCard.all[4])
             try? await Task.sleep(for: .seconds(4))
             await step("3-pro")
+            model.handle(lines: ["Delivery", "$10.00", "20 min • 4.0 mi", "Includes expected tip", "Maple Bakery", "Accept"], platform: .uberEats)
+            let base = model.last?.offer
+            model.handle(lines: ["Add a delivery", "+ $13.00", "+ 7 min • + 0.8 mi", "Includes expected tip", "Golden Wok", "Accept"], platform: .uberEats, onto: base)
+            await step("3b-extra")
+            model.showNumbers = true
+            try? await Task.sleep(for: .seconds(2))
+            await step("3c-numbers")
+            model.showNumbers = false
             model.tab = .week
             try? await Task.sleep(for: .seconds(2))
             await step("4-week")
@@ -39,6 +49,10 @@ enum ShotsTour {
             try? await Task.sleep(for: .seconds(2))
             await step("6-advanced")
             model.shotSheet = nil
+            model.profile.move(to: "WA")
+            model.profile.city = Region.seattle
+            try? await Task.sleep(for: .seconds(2))
+            await step("6b-seattle")
             try? await Task.sleep(for: .seconds(1))
             model.shotSheet = .diagnostics
             try? await Task.sleep(for: .seconds(2))

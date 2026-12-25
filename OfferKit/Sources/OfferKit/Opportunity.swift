@@ -33,7 +33,13 @@ public struct OpportunityModel: Sendable {
             }
         }
         let ds = ledger.deliveries.filter { $0.platform != .amazonFlex }
-        for (s, e) in spans {
+        for (from, to) in spans {
+            // Earnings are read by scrolling, newest first. Only between the first and the last order read is an empty
+            // hour known to be empty; outside, orders may just not have been read.
+            let read = ds.filter { $0.completedAt > from && $0.completedAt <= to.addingTimeInterval(1800) }
+            guard let first = read.first, let last = read.last else { continue }
+            let s = max(from, first.completedAt.addingTimeInterval(-first.engagedMinutes * 60)), e = min(to, last.completedAt)
+            guard s < e else { continue }
             var h = calendar.dateInterval(of: .hour, for: s)!.start
             while h < e {
                 let hEnd = h.addingTimeInterval(3600)
@@ -58,6 +64,15 @@ public struct OpportunityModel: Sendable {
         let median = s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
         let w = min(1, Double(s.count) / 3)
         return w * median + (1 - w) * prior
+    }
+
+    /// The hours of the day that brought this driver the most, from at least `minSamples` own hours each.
+    public func bestHours(minSamples: Int = 2, limit: Int = 3) -> [(hour: Int, perHour: Double, samples: Int)] {
+        (0..<24).compactMap { h -> (Int, Double, Int)? in
+            let s = (1...7).flatMap { samples[$0][h] }
+            return s.count >= minSamples ? (h, s.reduce(0, +) / Double(s.count), s.count) : nil
+        }
+        .sorted { $0.1 > $1.1 }.prefix(limit).map { (hour: $0.0, perHour: $0.1, samples: $0.2) }
     }
 
     /// Share of online hours in this slot that produced nothing ("2 of the last 4 Tuesdays at 2 pm were empty").

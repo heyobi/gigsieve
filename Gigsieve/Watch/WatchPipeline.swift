@@ -300,6 +300,7 @@ final class WatchPipeline {
                                 regimeAProbability: profile.prop22 ? snap.regimeA[o.platform.prop22Group] ?? 0 : 0,
                                 tipShareAboveFloor: snap.tipShare?[o.platform.prop22Group] ?? 1)
         ctx.pace = pace
+        if let s = o.store { snap.stores?[StoreMemory.key(s)]?.apply(to: &ctx) }
         return model.decide(o, profile: profile, context: ctx)
     }
 

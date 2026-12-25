@@ -31,6 +31,8 @@ public struct DriverProfile: Codable, Sendable {
         get { car ?? Vehicle() }
         set { car = newValue; costPerMile = newValue.costPerMile }
     }
+    /// Two letters, such as "TX". Nil until the driver has said it.
+    public var state: String?
     /// Pickup city for the Prop 22 floor (nil = state rate).
     public var city: String?
     /// Is California Prop 22 in force where the driver works?
@@ -84,6 +86,8 @@ public struct MarketContext: Sendable {
     public var tipRatio: Double
     /// Of the pay above the Prop 22 guarantee, the share that is really tip (1 = all of it).
     public var tipShareAboveFloor: Double
+    /// What the last orders from this store were like, in one line.
+    public var storeNote: String?
     /// Real time compared with the time on the card, for this kind of offer.
     public var pace = 1.0
     /// Probability this offer ends late (on-time rate risk), and its dollar weight.
@@ -117,15 +121,33 @@ public struct Verdict: Equatable, Sendable {
     public var realMinutes: Double? = nil
     /// Off for whole blocks, where the time includes the way to the station.
     public var speaksMinutes = true
+    /// For an extra order: the extra alone, the order it is added to, and both.
+    public var compare: [Line]? = nil
+
+    public struct Line: Equatable, Sendable {
+        public var title: String
+        public var pay: Double
+        public var minutes: Double
+        public var perHour: Double
+    }
 }
 
 /// V(o) = Now − Opp − Penalty  (see RESEARCH.md §5). Pure function, no I/O.
 public struct ValueModel: Sendable {
-    public var table: Prop22Table
-    public init(table: Prop22Table = .ca2026) { self.table = table }
+    /// Nil: the rates of the day the offer was seen.
+    public var fixedTable: Prop22Table?
+    public init(table: Prop22Table? = nil) { fixedTable = table }
 
     /// The one entry point. Without `context` it is the free verdict.
     public func decide(_ o: Offer, profile p: DriverProfile, context: MarketContext?, pace: Double = 1) -> Verdict {
+        var v = answer(o, profile: p, context: context, pace: pace)
+        if p.payRule == .seattle, o.platform != .amazonFlex, let miles = o.miles {
+            v.reasons.append(String(format: "Seattle minimum: about $%.2f before tips", Region.seattleMinimum(minutes: o.engagedMinutes, miles: miles, at: o.seenAt)))
+        }
+        return v
+    }
+
+    private func answer(_ o: Offer, profile p: DriverProfile, context: MarketContext?, pace: Double) -> Verdict {
         if o.platform == .amazonFlex { return blockVerdict(o, profile: p) }
         if p.goal == .custom {
             let own = rulesVerdict(o, profile: p)
@@ -215,6 +237,7 @@ public struct ValueModel: Sendable {
 
     /// Pro tier: the full value function with opportunity cost, Prop 22 regime and account metrics.
     public func verdict(_ o: Offer, profile p: DriverProfile, context c: MarketContext) -> Verdict {
+        let table = fixedTable ?? .at(o.seenAt)
         let engagedH = o.engagedMinutes * c.pace / 60
         let miles = o.miles ?? max(0, (o.engagedMinutes - 8) / 3.2)
         let totalMiles = miles * (1 + p.returnShare)
@@ -249,14 +272,14 @@ public struct ValueModel: Sendable {
         if pA > 0.5 { reasons.append((pA * 3, String(format: "Counts your likely Prop 22 top-up: about $%.0f plus tips", floorHere))) }
         if pA > 0.5, c.tipShareAboveFloor < 0.7, tipShown > 2 { reasons.append((pA * 2.5, "part of this pay may only replace your weekly top-up")) }
         if c.pace > 1.1 { reasons.append((3, Self.paceReason(o, engagedH * 60))) }
-        if c.storeWaitMinutes >= 8 { reasons.append((c.storeWaitMinutes / 4, String(format: "store usually adds %.0f min", c.storeWaitMinutes))) }
+        if c.storeWaitMinutes >= 8, c.storeNote == nil { reasons.append((c.storeWaitMinutes / 4, String(format: "store usually adds %.0f min", c.storeWaitMinutes))) }
         if c.tipRatio < 0.8, tipShown > 0 { reasons.append((tipShown - tipExpected, String(format: "tips here often drop (%.0f%% kept)", c.tipRatio * 100))) }
         if c.declineCost > 0.5 { reasons.append((c.declineCost, "acceptance rate is near your tier line")) }
 
         let kind: Verdict.Kind = v > p.margin ? .take : (v < -p.margin ? .skip : .close)
         return Verdict(kind: kind, value: v, netPerHour: now / max(engagedH + waitH, 1.0 / 60),
                        payPerMile: o.miles.map { o.pay / max($0, 0.1) },
-                       reasons: reasons.sorted { $0.0 > $1.0 }.map { $0.1 }, usedModel: true,
+                       reasons: (c.storeNote.map { [$0] } ?? []) + reasons.sorted { $0.0 > $1.0 }.map { $0.1 }, usedModel: true,
                        prop22Floor: p.prop22 ? floorHere : nil, keep: now, realMinutes: (engagedH + waitH) * 60)
     }
 }

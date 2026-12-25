@@ -8,10 +8,6 @@ struct WeekView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !model.profile.prop22 {
-                    Text("Prop 22 tracking is off in Settings. Turn it on if you drive in California.")
-                        .foregroundStyle(.secondary)
-                }
                 if model.showingSample {
                     Section {
                         Label("Sample data, not your earnings", systemImage: "info.circle")
@@ -28,10 +24,10 @@ struct WeekView: View {
                     if model.hasWeek(group) { PlatformWeek(group: group, title: title) }
                 }
                 if model.hasWeek("amazonFlex") { FlexWeek() }
-                Section {
-                    Text("Floor = engaged hours × 120% of the pickup city's minimum wage + engaged miles × $0.37 (2026). Tips don't count toward it. Gigsieve never suggests stretching a delivery: estimates use the app's expected times.")
+                if model.profile.prop22 { Section {
+                    Text(String(format: "Floor = engaged hours × 120%% of the pickup city's minimum wage + engaged miles × $%.2f (%@). Tips don't count toward it. Gigsieve never suggests stretching a delivery: estimates use the app's expected times.", Prop22Table.at(Date()).perMile, String(Prop22Table.at(Date()).year)))
                         .font(.footnote).foregroundStyle(.secondary)
-                } header: { Text("How this works") }
+                } header: { Text("How this works") } }
             }
             .navigationTitle("This week")
             .navigationDestination(isPresented: $model.showOrders) { OrdersView(group: "uber") }
@@ -51,7 +47,12 @@ struct PlatformWeek: View {
         let missing = model.tripsMissingTip(group)
         Section {
             if let c = model.ledger.coverage(group: group, weekOf: Date()) { CoverageRow(paid: c.paid, missing: c.missing) }
-            if model.hasForecast(group) { HStack {
+            if !model.profile.prop22 {
+                if week.engagedHours > 0 {
+                    let keep = week.nonTipPay + week.tips - week.engagedMiles * model.profile.costPerMile
+                    LabeledContent("Per hour on orders, after car costs", value: String(format: "$%.0f/h", keep / week.engagedHours)).font(.headline)
+                }
+            } else if model.hasForecast(group) { HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(regimeA ? "Below the floor" : "Above the floor")
                         .font(.title3.weight(.bold))
@@ -71,11 +72,11 @@ struct PlatformWeek: View {
             } else {
                 Text("No trips read for this platform yet.").foregroundStyle(.secondary)
             }
-            LabeledContent("Floor so far", value: week.floor, format: .currency(code: "USD"))
+            if model.profile.prop22 { LabeledContent("Floor so far", value: week.floor, format: .currency(code: "USD")) }
             if missing.isEmpty { LabeledContent("Base + promo so far", value: week.nonTipPay, format: .currency(code: "USD")) }
-            LabeledContent("Tips (not counted)", value: week.tips, format: .currency(code: "USD"))
+            LabeledContent(model.profile.prop22 ? "Tips (not counted)" : "Tips", value: week.tips, format: .currency(code: "USD"))
             LabeledContent("Engaged", value: String(format: "%.1f h · %.0f mi · %d deliveries", week.engagedHours, week.engagedMiles, week.deliveries))
-            if missing.isEmpty, week.gapToFloor > 0 {
+            if model.profile.prop22, missing.isEmpty, week.gapToFloor > 0 {
                 LabeledContent("Expected top-up now", value: week.gapToFloor, format: .currency(code: "USD"))
             }
             if week.adjustment > 0 { LabeledContent("Prop 22 payments received", value: week.adjustment, format: .currency(code: "USD")) }
@@ -146,7 +147,7 @@ struct OrderRow: View {
     var body: some View {
         let hours = max(d.engagedMinutes, 1) / 60
         let perHour = (d.total - d.engagedMiles * model.profile.costPerMile) / hours
-        let guarantee = Prop22Table.ca2026.floor(engagedHours: hours, engagedMiles: d.engagedMiles, city: d.pickupCity)
+        let guarantee = Prop22Table.at(d.completedAt).floor(engagedHours: hours, engagedMiles: d.engagedMiles, city: d.pickupCity)
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
                 Text(d.store ?? (d.isShop == true ? "Shopping order" : "Delivery")).font(.headline).lineLimit(1)
@@ -169,6 +170,11 @@ struct OrderRow: View {
                 Label("Tip not seen yet", systemImage: "questionmark.circle").font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(d.tip > 0 ? "Tip \(d.tip, format: .currency(code: "USD"))" : "No tip").font(.caption).foregroundStyle(.secondary)
+                let least = Region.seattleMinimum(minutes: d.engagedMinutes, miles: d.engagedMiles, at: d.completedAt)
+                if model.profile.payRule == .seattle, least - d.base - d.promo > 0.5 {
+                    Text("About \(least - d.base - d.promo, format: .currency(code: "USD")) under Seattle's minimum for this order, by the app's own minutes and miles.")
+                        .font(.caption).foregroundStyle(Theme.close)
+                }
                 if model.profile.prop22, guarantee - d.base - d.promo > 0.5 {
                     Text("Paid \(guarantee - d.base - d.promo, format: .currency(code: "USD")) under its Prop 22 guarantee. The week as a whole decides the top-up.")
                         .font(.caption).foregroundStyle(.secondary)

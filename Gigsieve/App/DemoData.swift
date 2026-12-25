@@ -31,7 +31,7 @@ enum DemoData {
                                              base: base, tip: tip, pickupCity: "Los Angeles", store: store,
                                              shownTip: store == "Harbor Grill" ? tip * 2.5 + 2 : tip)
                 d.isShop = n % 5 == 0
-                d.shownMinutes = minutes / (n % 5 == 0 ? 1.35 : 1.05)
+                d.shownMinutes = store == "Harbor Grill" ? max(6, minutes - 13) : minutes / (n % 5 == 0 ? 1.35 : 1.05)
                 l.append(.delivered(d))
                 t = t.addingTimeInterval(r(240, 1500))
             }

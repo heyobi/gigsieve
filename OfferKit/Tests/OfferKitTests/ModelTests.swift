@@ -2,7 +2,7 @@ import XCTest
 @testable import OfferKit
 
 final class ValueModelTests: XCTestCase {
-    let model = ValueModel()
+    let model = ValueModel(table: .ca2026)
     let profile = DriverProfile()
 
     func offer(_ id: String) -> Offer {
@@ -148,16 +148,19 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(l.tipRatio(platform: .doorDash), 1)
     }
 
-    func testOpportunityKeepsEmptyHours() {
+    func testOpportunityKeepsEmptyHours() throws {
         var l = Ledger()
         l.append(.online(platforms: [.uberEats], at: date(22, 18)))
         l.append(.delivered(Delivery(platform: .uberEats, completedAt: date(22, 18, 30), engagedMinutes: 20,
                                      engagedMiles: 3, base: 6, tip: 4)))
-        l.append(.offline(at: date(22, 20)))
+        l.append(.delivered(Delivery(platform: .uberEats, completedAt: date(22, 20), engagedMinutes: 10, engagedMiles: 1, base: 3, tip: 0)))
+        l.append(.offline(at: date(22, 21)))
         let m = OpportunityModel.build(from: l, costPerMile: 0.25, calendar: cal)
         let wd = cal.component(.weekday, from: date(22, 18))
-        XCTAssertEqual(m.samples[wd][18], [9.25])
+        XCTAssertEqual(try XCTUnwrap(m.samples[wd][18].first), 9.25 * 60 / 50, accuracy: 0.001, "known from the start of the first order read")
         XCTAssertEqual(m.samples[wd][19], [0])
+        XCTAssertEqual(m.samples[wd][20], [], "nothing read after the last order: not known to be empty")
+        XCTAssertTrue(m.bestHours().isEmpty, "one evening is not a habit")
         XCTAssertEqual(m.emptyShare(weekday: wd, hour: 19), 1)
         XCTAssertEqual(m.perHour(weekday: wd, hour: 3), OpportunityModel.prior(hour: 3))
     }

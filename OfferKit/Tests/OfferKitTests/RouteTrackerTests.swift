@@ -85,6 +85,7 @@ final class RouteTrackerTests: XCTestCase {
         XCTAssertLessThan(good.netPerHour, 52); XCTAssertGreaterThan(good.netPerHour, 35)
         XCTAssertTrue(good.reasons[0].hasPrefix("With your $10 order: $"), good.reasons[0])
         XCTAssertTrue(OfferParser.isPanelText(good.reasons[0], fromTop: 0.15), "our own line must not be read as an offer")
+        XCTAssertEqual(good.compare?.map(\.pay), [13, 10, 23]); XCTAssertEqual(good.compare?.map(\.minutes), [7, 20, 27])
         let bad = ValueModel.extraVerdict(order(2, 15, 4, "Moon Mart", 9, extra: true), onto: order(30, 20, 4, "Taco Barn", 0), decide: decide)
         XCTAssertEqual(bad.kind, .close, "good together, but the extra itself is poor")
         let alone = ValueModel.extraVerdict(order(13, 7, 0.8, "Corner Drugs", 9, extra: true), onto: nil, decide: decide)

@@ -22,7 +22,7 @@ public struct RegimeForecast: Sendable {
 
     public var table: Prop22Table
     public var city: String?
-    public init(table: Prop22Table = .ca2026, city: String? = "Los Angeles") { self.table = table; self.city = city }
+    public init(table: Prop22Table? = nil, city: String? = "Los Angeles") { self.table = table ?? .at(Date()); self.city = city }
 
     /// Typical history when the driver has none yet (deliberately middle-of-the-road).
     public static let coldStartSamples: [HourSample] = [

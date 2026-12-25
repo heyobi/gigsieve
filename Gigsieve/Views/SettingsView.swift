@@ -46,9 +46,7 @@ struct SettingsView: View {
                         Button("Hear an example", systemImage: "speaker.wave.2") { model.previewVoice() }
                     }
                 }
-                Section {
-                    Toggle("I drive in California (Prop 22)", isOn: $model.profile.prop22)
-                }
+                Section { PlacePicker() } footer: { if let t = PlacePicker.note(model.profile) { Text(t) } }
                 Section {
                     NavigationLink("Advanced") { AdvancedView() }
                     NavigationLink("Battery and diagnostics") { DiagnosticsView() }
@@ -128,12 +126,6 @@ struct AdvancedView: View {
                         Text("Below the guarantee").tag(DriverProfile.WeekMode.below)
                         Text("Above the guarantee").tag(DriverProfile.WeekMode.above)
                     }
-                    Picker("Pickup city", selection: Binding(get: { model.profile.city ?? "" },
-                                                             set: { model.profile.city = $0.isEmpty ? nil : $0 })) {
-                        Text("Los Angeles").tag("Los Angeles")
-                        Text("West Hollywood").tag("West Hollywood")
-                        Text("Elsewhere in California").tag("")
-                    }
                     Stepper(value: $model.weeklyHoursGoal, in: 5...70, step: 1) {
                         LabeledContent("Hours online per week", value: String(format: "%.0f", model.weeklyHoursGoal))
                     }
@@ -166,6 +158,41 @@ struct AdvancedView: View {
     }
 }
 
+/// State, and the city where the city has rules or wages of its own.
+struct PlacePicker: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Picker("I drive in", selection: Binding(get: { model.profile.state ?? "" },
+                                                set: { model.profile.move(to: $0.isEmpty ? nil : $0) })) {
+            if model.profile.state == nil { Text("Choose a state").tag("") }
+            ForEach(Region.states) { Text($0.name).tag($0.code) }
+        }
+        let cities = Region.cities(model.profile.state)
+        if !cities.isEmpty {
+            Picker("Pickup city", selection: Binding(get: { model.profile.city ?? "" },
+                                                     set: { model.profile.city = $0.isEmpty ? nil : $0 })) {
+                Text("Elsewhere in \(Region.name(model.profile.state) ?? "the state")").tag("")
+                ForEach(cities, id: \.self) { Text($0).tag($0) }
+            }
+        }
+    }
+
+    static func note(_ p: DriverProfile) -> String? {
+        switch p.payRule {
+        case .prop22:
+            let t = Prop22Table.at(Date())
+            return String(format: "Prop 22: at least $%.2f for each hour on orders plus $%.2f a mile, before tips, counted over the week.", t.hourlyFloor(city: p.city), t.perMile)
+        case .seattle:
+            return String(format: "Seattle: apps must pay a minimum for every order, before tips. For 20 minutes and 4 miles about $%.2f.", Region.seattleMinimum(minutes: 20, miles: 4, at: Date()))
+        case .newYorkCity:
+            return String(format: "New York City: a minimum of $%.2f an hour before tips, since April 2026. It is counted over your time and not on one offer, so it does not change the answer.", Region.newYorkCityHour)
+        case nil:
+            return p.state == nil ? "Some places have pay rules of their own." : "Offers are judged by your time, your miles and your car. Check your gas price above."
+        }
+    }
+}
+
 /// First launch: explicit consent before any screen reading (App Review 2.5.14).
 struct ConsentView: View {
     @EnvironmentObject var model: AppModel
@@ -184,6 +211,7 @@ struct ConsentView: View {
                 Point(icon: "hand.raised", text: "Advice only. Gigsieve never taps, accepts or declines for you, and never asks for your driver login.")
                 Point(icon: "checkmark.seal", text: "You decide. Your app's own rules and ratings still apply.")
             }
+            HStack { PlacePicker().labelsHidden() }.pickerStyle(.menu).buttonStyle(.bordered)
             Spacer()
             Button {
                 model.consented = true
@@ -192,6 +220,7 @@ struct ConsentView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Theme.accent)
+            .disabled(model.profile.state == nil)
         }
         .padding(28)
         .frame(maxWidth: 620)

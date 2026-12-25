@@ -43,6 +43,8 @@ enum Shared {
         var profileJSON: Data
         /// The apps the driver works with, as Prop 22 groups.
         var apps: [String]?
+        /// What the driver's stores have been like (Pro), by `StoreMemory.key`.
+        var stores: [String: StoreMemory]?
     }
 
     static func handOver(_ text: OfferText) {

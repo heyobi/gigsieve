@@ -134,7 +134,7 @@ public struct OfferParser: Sendable {
         // The panel's own app button would keep switching back to the app it names.
         if Platform.allCases.contains(where: { $0 != .other && l.contains($0.displayName.lowercased()) && l.count <= $0.displayName.count + 4 }) { return true }
         let marks = ["you keep $", "your goal is", "takes you about", "to you, waiting", "prop 22", " a mile", " an hour",
-                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $", "read so far", "not read yet", "whole week read", "counted on its own"]
+                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $", "read so far", "not read yet", "whole week read", "counted on its own", " took about "]
         return marks.contains { l.contains($0) } || l.contains("hour") && l.hasSuffix(" block")
             || capture(#"^(\$\d+/h)$"#, l) != nil
     }

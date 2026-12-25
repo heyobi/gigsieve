@@ -93,6 +93,10 @@ extension ValueModel {
         let before = decide(base)
         var both = decide(extra.added(to: base))
         both.kind = alone.kind == .skip && both.kind == .take ? .close : alone.kind
+        func line(_ title: String, _ o: Offer, _ v: Verdict) -> Verdict.Line {
+            .init(title: title, pay: o.pay, minutes: v.realMinutes ?? o.engagedMinutes, perHour: v.netPerHour)
+        }
+        both.compare = [line("The extra alone", extra, alone), line("Your order", base, before), line("Both together", extra.added(to: base), both)]
         both.reasons.insert(String(format: "With your $%.0f order: $%.0f an hour, was $%.0f", base.pay, both.netPerHour, before.netPerHour), at: 0)
         return both
     }

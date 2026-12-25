@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
     @Published var tab: Tab = .live
     @Published var shotSheet: ShotSheet?
     @Published var showOrders = false
+    @Published var showNumbers = false
     @Published var consented: Bool { didSet { defaults.set(consented, forKey: "consented") } }
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
@@ -59,7 +60,11 @@ final class AppModel: ObservableObject {
     init() {
         let d = UserDefaults(suiteName: Shared.appGroup) ?? .standard
         consented = d.bool(forKey: "consented")
-        profile = Self.load("profile", d) ?? DriverProfile()
+        let known = d.bool(forKey: "consented")
+        var p: DriverProfile = Self.load("profile", d) ?? DriverProfile(city: known ? "Los Angeles" : nil, prop22: known)
+        // Builds up to 16 had only the question about California.
+        if known, p.state == nil, p.prop22 { p.state = "CA" }
+        profile = p
         plan = Plan(rawValue: d.string(forKey: "plan") ?? "") ?? .free
         weeklyHoursGoal = d.object(forKey: "weeklyHours") as? Double ?? 30
         let apps = Set(d.stringArray(forKey: "myApps") ?? [Platform.uberEats.prop22Group, Platform.amazonFlex.prop22Group])
@@ -77,6 +82,11 @@ final class AppModel: ObservableObject {
             ledger = Ledger(events: ledger.events.filter { if case .offerSeen = $0 { return false } else { return true } })
             LedgerStore.save(ledger)
             d.set(true, forKey: "cleaned7")
+        }
+        // The app was closed while watching: the stretch ended when the watcher last wrote.
+        if ledger.isOnline {
+            ledger.append(.offline(at: Shared.loadStats()?.updatedAt ?? Date()))
+            LedgerStore.save(ledger)
         }
         bridge = WatcherBridge(onOffer: { [weak self] text in Task { @MainActor in self?.handleWatcher(text) } },
                                onTrips: { [weak self] in Task { @MainActor in self?.importTrips() } })
@@ -139,6 +149,10 @@ final class AppModel: ObservableObject {
                              tipRatio: ledger.tipRatio(platform: offer.platform, store: offer.store),
                              tipShareAboveFloor: ledger.tipShareAboveFloor(group: offer.platform.prop22Group))
         c.pace = pace(shop: offer.isShop ?? false)
+        if let s = offer.store {
+            let k = StoreMemory.key(s)
+            ledger.stores(costPerMile: profile.costPerMile, now: now).first { $0.id == k }?.apply(to: &c)
+        }
         return c
     }
 
@@ -173,7 +187,8 @@ final class AppModel: ObservableObject {
                 let platform: Platform = t.isUber ? .uberEats : activePlatform
                 var d = Delivery(platform: platform, trip: t, pickupCity: profile.city)
                 if let o = ledger.offer(for: t) {
-                    d.shownMinutes = o.minutes
+                    // An extra's card shows only the minutes it adds, not its own.
+                    if o.isExtra != true { d.shownMinutes = o.minutes }
                     d.isShop = d.isShop ?? o.isShop
                 }
                 if ledger.record(d) { orders += 1; groups.insert(platform.prop22Group) }
@@ -332,11 +347,13 @@ final class AppModel: ObservableObject {
         case .running:
             inAppWatching = true
             eyeOpen = true
+            if !ledger.isOnline, ledger.append(.online(platforms: [activePlatform], at: Date())) { LedgerStore.save(ledger) }
             liveActivity.start(platform: activePlatform.displayName)
         case .stopped(let error):
             inAppWatching = false
             eyeOpen = false
             watchError = error
+            if !showingSample, ledger.isOnline, ledger.append(.offline(at: Date())) { LedgerStore.save(ledger); writeSnapshot() }
             liveActivity.end()
         }
     }
@@ -367,7 +384,8 @@ final class AppModel: ObservableObject {
         }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
                                           regimeA: regimeA, tipShare: tipShare, pace: ["shop": pace(shop: true), "drive": pace(shop: false)], speak: speak, voice: voice,
-                                          profileJSON: (try? JSONEncoder().encode(profile)) ?? Data(), apps: Array(myApps))
+                                          profileJSON: (try? JSONEncoder().encode(profile)) ?? Data(), apps: Array(myApps),
+                                          stores: Dictionary(ledger.stores(costPerMile: profile.costPerMile).filter { $0.note != nil || $0.timed >= 3 }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
         try? JSONEncoder().encode(snap).write(to: Shared.snapshotURL, options: .atomic)
     }
 
