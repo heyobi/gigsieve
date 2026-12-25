@@ -58,8 +58,8 @@ struct PlatformWeek: View {
                         .font(.title3.weight(.bold))
                         .foregroundStyle(regimeA ? Theme.close : Theme.take)
                     Text(regimeA
-                         ? String(format: "%.0f%% likely to stay there. Time and miles earn; base pay barely matters.", f.probabilityRegimeA * 100)
-                         : String(format: "%.0f%% likely to end below. Judge offers by $/hour.", f.probabilityRegimeA * 100))
+                         ? String(format: "About %.0f%% likely to stay there. Time and miles earn; base pay barely matters.", min(95, max(5, f.probabilityRegimeA * 100)))
+                         : String(format: "About %.0f%% likely to end below. Judge offers by $/hour.", min(95, max(5, f.probabilityRegimeA * 100))))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()

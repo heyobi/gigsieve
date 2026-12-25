@@ -10,15 +10,15 @@ TEXT = {
     '1-take': ('What you really keep', 'Dollars an hour, after gas and car costs'),
     '2-skip': ('Skip the bad ones', 'With the reason, in plain words'),
     'blocks': ('A mark for every block', 'See the good one in the list at a glance'),
-    '3b-extra': ('Extra order? Compare', 'The extra, your order, and both together'),
-    '3c-numbers': ('Know your best hours', 'Shifts, waiting time and slow stores'),
-    '4-week': ('Your real week', 'Read from your own earnings page'),
+    '3b-extra': ('Extra order? Compare', 'The extra, your order, and both together (Pro)'),
+    '3c-numbers': ('What did that shift pay?', 'Waiting and car costs included (Pro)'),
+    '4b-orders': ('Every order, per hour', 'Read from your own earnings page'),
     '5-rules': ('Three simple goals', 'Works in all 50 states'),
 }
 SETS = {
-    'iphone': [('iphone', n) for n in ('panel', '1-take', '2-skip', 'blocks', '3b-extra', '3c-numbers', '4-week', '5-rules')],
-    'ipad': [('ipad', n) for n in ('1-take', '2-skip', '3b-extra', '3c-numbers', '4-week', '5-rules')],
-    'duo': [('duo-inner', n) for n in ('1-take', '3b-extra', '3c-numbers', '4-week')] + [('duo-outer', n) for n in ('1-take', '2-skip', '3b-extra', '4-week')],
+    'iphone': [('iphone', n) for n in ('panel', '1-take', '2-skip', 'blocks', '3b-extra', '3c-numbers', '4b-orders', '5-rules')],
+    'ipad': [('ipad', n) for n in ('1-take', '2-skip', '3b-extra', '3c-numbers', '4b-orders', '5-rules')],
+    'duo': [('duo-inner', n) for n in ('2-skip', '3b-extra', '3c-numbers', '4b-orders')] + [('duo-outer', n) for n in ('1-take', '2-skip', '3b-extra', '4b-orders')],
 }
 
 def font(bold, size):
@@ -39,7 +39,7 @@ def compose(raw, name, out):
         d.text(((w - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill); y += int(f.size * 1.35)
     top = y + int(45 * k); sw = int(w * (0.86 if h > w else 0.74)); sh = int(sw * h / w)
     # The screenshot runs off the lower edge, so its text stays large enough to read.
-    s = shot.resize((sw, sh), Image.LANCZOS); r = int(min(sw, sh) * 0.09); b = int(12 * k); x = (w - sw) // 2
+    s = shot.resize((sw, sh), Image.LANCZOS); r = int(min(sw, sh) * (0.03 if raw.parent.name == 'ipad' else 0.09)); b = int(12 * k); x = (w - sw) // 2
     shadow = Image.new('RGBA', c.size, (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rounded_rectangle((x - b, top + 14, x + sw + b, top + sh + b), r + b, fill=(0, 0, 0, 150))
     c.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(int(30 * k))))
@@ -50,6 +50,7 @@ def compose(raw, name, out):
 for dev, items in SETS.items():
     (OUT / dev).mkdir(parents=True, exist_ok=True)
     for i, (src, name) in enumerate(items, 1):
-        raw = RAW / 'panel' / f'{name}.png' if name in ('panel', 'blocks') else RAW / f'st-{src}' / f'{name}.png'
+        raw = RAW / 'panel' / f'{name}.png' if name in ('panel', 'blocks') else RAW / f'st-{src}' / src / f'{name}.png'
+        if not raw.exists(): print('missing', raw); continue
         compose(raw, name, OUT / dev / f'{i:02d}-{src}-{name}.jpg')
     print(dev, len(items))
