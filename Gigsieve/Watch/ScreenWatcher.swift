@@ -111,6 +111,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     /// the half minute an app may still run without it. If iOS refuses, the driver is told and has to choose again.
     @MainActor
     private func resume(after error: NSError) {
+        resuming?.cancel()
         stream = nil
         let why = "iOS stopped it: \(error.localizedDescription) (\(error.code))"
         quickStops = Date().timeIntervalSince(startedAt) < 60 ? quickStops + 1 : 0
@@ -129,7 +130,10 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
                     resuming = nil
                     pipeline?.resumed()
                     return
-                } catch { stream = nil }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    stream = nil
+                }
             }
             guard !Task.isCancelled else { return }
             finish(error: why)

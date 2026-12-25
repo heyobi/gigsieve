@@ -160,23 +160,23 @@ final class WatchPipeline {
                     return
                 }
                 if self.handleEarnings(&lines, pixels, orientation, band: band, now: now, started: t0) { return }
-                var band = band
+                var area = band
                 func whole() -> Bool { self.parser.parse(lines: lines, platform: .other, now: now).map { $0.hasButton && $0.confidence >= 0.6 } ?? false }
                 var hint = OfferParser.hintsAtCard(lines)
                 // The card may be larger than the part that moved.
-                if hint, band.upperBound - band.lowerBound < 0.9, !whole() {
+                if hint, area.upperBound - area.lowerBound < 0.9, !whole() {
                     lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
-                    band = 0...1
+                    area = 0...1
                     hint = OfferParser.hintsAtCard(lines)
                 }
                 // Still being drawn, perhaps: look once or twice more, however little changes until then.
                 let halfDrawn = hint && !whole()
                 self.lock.lock()
                 if !halfDrawn { self.again = 0 } else if self.again < 2 { self.again += 1; self.gate.lookAgain() }
-                if !hint, band.lowerBound < 0.6, band.upperBound > 0.85 { self.repeats.gone(at: now) }
+                if !hint, area.lowerBound < 0.6, area.upperBound > 0.85 { self.repeats.gone(at: now) }
                 self.lock.unlock()
                 let sensed = self.sense(lines)
-                if self.handleBlocks(&lines, pixels, orientation, sensed: sensed, band: band, now: now, started: t0) { return }
+                if self.handleBlocks(&lines, pixels, orientation, sensed: sensed, band: area, now: now, started: t0) { return }
                 // A history page: read all of it, not only the part that moved.
                 if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {
                     lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
