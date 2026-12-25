@@ -57,6 +57,13 @@ enum ShotsTour {
             model.shotSheet = .diagnostics
             try? await Task.sleep(for: .seconds(2))
             await step("7-diagnostics")
+            model.shotSheet = nil
+            model.profile.move(to: "CA")
+            model.paywallShot = true
+            try? await Task.sleep(for: .seconds(1))
+            model.showPro = true
+            try? await Task.sleep(for: .seconds(2))
+            await step("8-pro")
             await step("done")
         }
     }

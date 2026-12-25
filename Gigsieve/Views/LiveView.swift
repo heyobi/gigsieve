@@ -302,6 +302,7 @@ struct LearnedCard: View {
             } else {
                 Text("Pro remembers how long each store really takes, shows what every shift paid you per hour, and learns your best hours.\(model.profile.prop22 ? " It follows your Prop 22 week too." : "")")
                     .font(.subheadline).foregroundStyle(.secondary)
+                Button("See Pro") { model.showPro = true }.font(.subheadline.weight(.semibold)).tint(Theme.accent)
             }
         }
     }

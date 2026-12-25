@@ -48,6 +48,12 @@ struct SettingsView: View {
                 }
                 Section { PlacePicker() } footer: { if let t = PlacePicker.note(model.profile) { Text(t) } }
                 Section {
+                    Button { model.showPro = true } label: {
+                        LabeledContent { Text(model.plan == .pro ? "Unlocked" : "Pay once") } label: { Label("Gigsieve Pro", systemImage: "sparkles") }
+                    }
+                    .tint(.primary)
+                }
+                Section {
                     NavigationLink("Advanced") { AdvancedView() }
                     NavigationLink("Battery and diagnostics") { DiagnosticsView() }
                 }
@@ -140,12 +146,6 @@ struct AdvancedView: View {
                 }
             } header: { Text("Apps I drive for") } footer: {
                 Text("Gigsieve switches between these by itself, by the page on your screen.")
-            }
-            Section("Test version") {
-                Picker("Plan", selection: $model.plan) {
-                    Text("Free").tag(AppModel.Plan.free)
-                    Text("Pro").tag(AppModel.Plan.pro)
-                }
             }
         }
         .navigationTitle("Advanced")

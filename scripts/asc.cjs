@@ -232,6 +232,30 @@ async function crashes(publicKey, file) {
   }));
 }
 
+// What the store record still lacks. Prints no names, addresses or phone numbers: the log is public.
+async function storeState() {
+  const app = (await api('GET', `/v1/apps?filter[bundleId]=${encodeURIComponent(env('BUNDLE_ID'))}`)).data[0];
+  const show = async (label, url, f) => {
+    try { const r = await api('GET', url); console.log(label, JSON.stringify(f(r))); } catch (e) { console.log(label, 'ERR', e.message.slice(0, 200)); }
+  };
+  console.log('app', app.id, JSON.stringify({ name: app.attributes.name, locale: app.attributes.primaryLocale, rights: app.attributes.contentRightsDeclaration }));
+  const vs = (await api('GET', `/v1/apps/${app.id}/appStoreVersions?include=build,appStoreReviewDetail`));
+  for (const v of vs.data) {
+    console.log('version', v.id, JSON.stringify({ v: v.attributes.versionString, state: v.attributes.appStoreState, release: v.attributes.releaseType, copyright: v.attributes.copyright, build: v.relationships.build?.data?.id, review: !!v.relationships.appStoreReviewDetail?.data }));
+    await show('  texts', `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations`, (r) => r.data.map((l) => [l.attributes.locale, (l.attributes.description || '').length, l.attributes.keywords, !!l.attributes.supportUrl]));
+  }
+  const infos = (await api('GET', `/v1/apps/${app.id}/appInfos?include=primaryCategory`)).data;
+  for (const i of infos) {
+    console.log('info', i.id, i.attributes.appStoreState, i.attributes.appStoreAgeRating, i.relationships.primaryCategory?.data?.id);
+    await show('  names', `/v1/appInfos/${i.id}/appInfoLocalizations`, (r) => r.data.map((l) => [l.attributes.locale, l.attributes.name, l.attributes.subtitle, l.attributes.privacyPolicyUrl]));
+  }
+  await show('iap', `/v1/apps/${app.id}/inAppPurchasesV2`, (r) => r.data.map((p) => [p.id, p.attributes.productId, p.attributes.state]));
+  await show('price', `/v1/apps/${app.id}/appPriceSchedule`, (r) => r.data?.id);
+  await show('countries', `/v1/apps/${app.id}/appAvailabilityV2`, (r) => r.data?.id);
+  await show('submissions', `/v1/reviewSubmissions?filter[app]=${app.id}`, (r) => r.data.map((s) => s.attributes.state));
+  await show('builds', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=3`, (r) => r.data.map((b) => [b.attributes.version, b.attributes.processingState, b.attributes.usesNonExemptEncryption]));
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const commands = {
   'ensure-ids': () => ensureIds(args),
@@ -239,6 +263,7 @@ const commands = {
   'next-build-number': () => nextBuildNumber(args[0], args[1]),
   profile: () => profile(args[0], args[1]),
   crashes: () => crashes(args[0], args[1]),
+  'store-state': () => storeState(),
 };
 if (!commands[cmd]) fail(`Bilinmeyen komut: ${cmd}`);
 commands[cmd]().catch((e) => fail(e.message));

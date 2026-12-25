@@ -1,6 +1,6 @@
 # Gigsieve privacy policy
 
-Gigsieve does not collect or send any personal data. It has no accounts, analytics, advertising or tracking, and the app contains no networking code.
+Gigsieve does not collect or send any personal data. It has no accounts, analytics, advertising or tracking, and never connects to a server of ours. Buying Pro goes through Apple; Gigsieve only learns whether Pro is owned.
 
 - **Screen reading.** Only after you start watching and agree in the iOS sheet, Gigsieve looks at your screen to find offer cards. It can see whatever is on the screen while watching is on. Images are analysed on your device in the moment and then discarded; they are never saved or sent. iOS shows an indicator the whole time, and you can stop at any moment.
 - **Offer text.** The recognised text of the last 50 offers and the offers' pay, time, distance and store are kept on your device. The text can include store names and drop-off areas. You can see and clear the saved text in Settings > Battery and diagnostics. It leaves the device only if you share it yourself.
@@ -14,4 +14,4 @@ Deleting the app deletes everything it stored. (If you use iCloud or computer ba
 
 Questions: open an issue at https://github.com/heyobi/gigsieve/issues
 
-Last updated: 24 December 2026
+Last updated: 25 December 2026

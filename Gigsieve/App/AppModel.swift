@@ -16,6 +16,9 @@ final class AppModel: ObservableObject {
     @Published var shotSheet: ShotSheet?
     @Published var showOrders = false
     @Published var showNumbers = false
+    @Published var showPro = false
+    /// CI only: the price button although the tour runs with Pro on.
+    var paywallShot = false
     @Published var consented: Bool { didSet { defaults.set(consented, forKey: "consented") } }
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }

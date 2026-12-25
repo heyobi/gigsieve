@@ -32,6 +32,7 @@ struct GigsieveApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .task { ProStore.shared.start() }
                 .task { await ShotsTour.runIfRequested(model) }
                 #if targetEnvironment(simulator)
                 .task {
@@ -56,6 +57,7 @@ struct RootView: View {
                 SettingsView().tabItem { Label("Settings", systemImage: "slider.horizontal.3") }.tag(AppModel.Tab.settings)
             }
             .tint(Theme.accent)
+            .sheet(isPresented: $model.showPro) { ProView() }
             .sheet(item: $model.shotSheet) { s in
                 NavigationStack { if s == .advanced { AdvancedView() } else { DiagnosticsView() } }
             }
