@@ -5,7 +5,7 @@ L['en-US'] = dict(
 name='Gigsieve: Gig Offer Checker',
 subtitle='Take or skip? Real $ per hour',
 keywords='delivery,driver,courier,earnings,calculator,mileage,profit,shift,tips,block,prop 22,hourly,dasher'.replace(',dasher',',gas,pay'),
-promo='Every offer answered before the timer runs out: TAKE, SKIP or CLOSE CALL, after gas and car costs. On your phone only. No account, no subscription.',
+promo='TAKE, SKIP or CLOSE CALL: a quick second opinion on delivery offers, after gas and car costs. On your phone only. No account, no subscription.',
 description='''A delivery offer gives you seconds. Gigsieve reads the card on your screen and tells you what it is really worth: TAKE, SKIP or CLOSE CALL, with the dollars per hour left after gas and wear.
 
 HOW IT WORKS
@@ -44,7 +44,7 @@ L['es-MX'] = dict(
 name='Gigsieve: Ofertas de Reparto',
 subtitle='¿Aceptar o no? $ real por hora',
 keywords='repartidor,entregas,ganancias,calculadora,millas,propinas,turno,gasolina,bloque,conductor,pedido',
-promo='Respuesta a cada oferta antes de que se acabe el tiempo, con gasolina y desgaste incluidos. Todo en tu teléfono. Sin cuenta y sin suscripción.',
+promo='Una segunda opinión rápida sobre cada oferta, con gasolina y desgaste incluidos. Todo en tu teléfono. Sin cuenta y sin suscripción.',
 description='''Una oferta de reparto te da unos segundos. Gigsieve lee la tarjeta en tu pantalla y te dice cuánto vale de verdad: TAKE (tómala), SKIP (déjala) o CLOSE CALL (casi igual), con los dólares por hora que quedan después de gasolina y desgaste.
 
 CÓMO FUNCIONA
