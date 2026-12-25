@@ -1,5 +1,6 @@
 import CoreVideo
 import Foundation
+import os
 import OfferKit
 import UIKit
 
@@ -110,8 +111,8 @@ final class WatchPipeline {
                 var lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast, band: band)) ?? []
                 #if targetEnvironment(simulator)
                 // Only drawn sample pages reach this in the simulator (PanelTests).
-                NSLog("gigsieve-intent read %.2f-%.2f in %.1f s, app %@: %@", band.lowerBound, band.upperBound, Date().timeIntervalSince(t0),
-                      Self.snapshot()?.platform ?? "no snapshot", lines.joined(separator: " | "))
+                let took = Date().timeIntervalSince(t0), part = "\(band)", app = Self.snapshot()?.platform ?? "no snapshot", text = lines.joined(separator: " | ")
+                Logger().notice("gigsieve-step read \(part, privacy: .public) in \(took, privacy: .public) s, app \(app, privacy: .public): \(text, privacy: .public)")
                 #endif
                 // The broadcast extension cannot know which app is in front, but it can recognise our pages.
                 if OfferParser.isOwnScreen(lines.map { $0.lowercased() }) {

@@ -1,6 +1,7 @@
 import ActivityKit
 import Foundation
 import OfferKit
+import os
 import UIKit
 
 /// Shows the latest verdict in the Dynamic Island and on the Lock Screen while the in-app watcher runs.
@@ -161,7 +162,14 @@ final class LiveActivityController {
         let before = sending
         sending = Task {
             await before?.value
+            #if targetEnvironment(simulator)
+            let what = "\(c.state.kind.rawValue), \(c.state.marks?.count ?? 0) marks, alert \(alert != nil)"
+            Logger().notice("gigsieve-step sending \(what, privacy: .public)")
+            #endif
             await activity.update(c, alertConfiguration: alert)
+            #if targetEnvironment(simulator)
+            Logger().notice("gigsieve-step sent \(what, privacy: .public)")
+            #endif
         }
     }
 
