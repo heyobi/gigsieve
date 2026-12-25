@@ -3,6 +3,18 @@ import XCTest
 
 /// Invented stations and amounts; `testListWithNameAboveTimeAndPay` follows the real page's order of lines.
 final class BlockReaderTests: XCTestCase {
+    func testOnlyAnAppsOwnPagesSwitchToIt() {
+        for page in [["he asked whether doordash pay is better than uber eats", "you can end dash early in the settings"],
+                     ["customer dropoff", "12 min"], ["$9.40 guaranteed, includes surge"], ["amazon flex drivers in the area are busy tonight"]] {
+            XCTAssertNil(AppSense.platform(page), page[0])
+        }
+        XCTAssertEqual(AppSense.platform(["$9.40", "includes expected tip", "guaranteed"]), .uberEats)
+        XCTAssertEqual(AppSense.platform(["uaranteed (incl. tips)", "24.0 mi"]), .doorDash)
+        XCTAssertEqual(AppSense.platform(["uber eats"]), .uberEats)
+        XCTAssertTrue(OfferParser.isPanelText("Amazon Flex", fromTop: 0.16), "the button in our own panel")
+        XCTAssertFalse(OfferParser.isPanelText("Amazon Flex", fromTop: 0.5))
+    }
+
     func testTwoOffersWithTheSamePayAreBothTold() {
         var f = RepeatFilter()
         let t = Date()

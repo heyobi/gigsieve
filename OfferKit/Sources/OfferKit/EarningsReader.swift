@@ -224,15 +224,17 @@ public struct EarningsReader: Sendable {
 /// Which delivery app is in front, from words only that app uses. Nil when the page does not say.
 public enum AppSense {
     public static func platform(_ lower: [String]) -> Platform? {
-        func has(_ words: [String]) -> Bool { lower.contains { l in words.contains { l.contains($0) } } }
+        // Labels, not sentences: a message or web page that merely mentions an app must not switch to it.
+        func has(_ words: [String]) -> Bool { lower.contains { l in words.contains { l.contains($0) && l.count <= $0.count + 4 } } }
         // A scrolled list has lost its heading: only stations with their codes and time windows are left.
         let windows = lower.filter { BlockReader.windowMinutes($0) != nil }.count
         let stations = lower.filter { $0.range(of: #"\([a-z]{2,4}\d{1,2}\)"#, options: .regularExpression) != nil }.count
         if windows >= 1 && (stations >= 1 || lower.contains("offers") && lower.contains("refresh")) { return .amazonFlex }
         if EarningsReader.isFlexPage(lower) || has(["instant offer map", "amazon flex", "station location", "scheduled to deliver"])
             || has(["stations ("]) && lower.contains(where: { $0.range(of: #"\d+ of \d+ offers?"#, options: .regularExpression) != nil }) { return .amazonFlex }
-        if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro", "includes expected tip", "opportunities available"]) { return .uberEats }
-        if lower.contains(where: OfferParser.isGuaranteedLine) || has(["doordash pay", "dash now", "end dash", "customer dropoff"]) { return .doorDash }
+        if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro"])
+            || lower.contains(where: { $0.contains("expected tip") || $0.contains("opportunities available") }) { return .uberEats }
+        if lower.contains(where: OfferParser.isGuaranteedLine) || has(["doordash pay", "end dash"]) { return .doorDash }
         if has(["batch earnings", "available batches"]) { return .instacart }
         if has(["grubhub"]) || lower.contains("accept offer") && lower.contains("reject offer") { return .grubhub }
         return nil

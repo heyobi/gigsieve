@@ -19,7 +19,9 @@ final class AppModel: ObservableObject {
     @Published var profile: DriverProfile { didSet { save(profile, "profile"); writeSnapshot() } }
     @Published var plan: Plan { didSet { defaults.set(plan.rawValue, forKey: "plan"); writeSnapshot() } }
     @Published var weeklyHoursGoal: Double { didSet { defaults.set(weeklyHoursGoal, forKey: "weeklyHours"); writeSnapshot() } }
-    @Published var activePlatform: Platform { didSet { defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot(); liveActivity.setPlatform(activePlatform.displayName) } }
+    /// The apps this driver works with. Only these are switched to automatically; choosing one by hand adds it.
+    @Published var myApps: Set<String> { didSet { defaults.set(Array(myApps), forKey: "myApps"); writeSnapshot() } }
+    @Published var activePlatform: Platform { didSet { if !myApps.contains(activePlatform.prop22Group) { myApps.insert(activePlatform.prop22Group) }; defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot(); liveActivity.setPlatform(activePlatform.displayName) } }
     @Published var speak: Bool { didSet { defaults.set(speak, forKey: "speak"); writeSnapshot() } }
 
     /// Nil: the phone's language.
@@ -60,7 +62,12 @@ final class AppModel: ObservableObject {
         profile = Self.load("profile", d) ?? DriverProfile()
         plan = Plan(rawValue: d.string(forKey: "plan") ?? "") ?? .free
         weeklyHoursGoal = d.object(forKey: "weeklyHours") as? Double ?? 30
-        activePlatform = Platform(rawValue: d.string(forKey: "platform") ?? "") ?? .uberEats
+        let apps = Set(d.stringArray(forKey: "myApps") ?? [Platform.uberEats.prop22Group, Platform.amazonFlex.prop22Group])
+        myApps = apps
+        // Builds up to 13 could switch to an app the driver does not even have.
+        let saved = Platform(rawValue: d.string(forKey: "platform") ?? "") ?? .uberEats
+        activePlatform = apps.contains(saved.prop22Group) ? saved : .uberEats
+        if let o = d.string(forKey: "otherPlatform").flatMap(Platform.init), !apps.contains(o.prop22Group) { d.removeObject(forKey: "otherPlatform") }
         voice = d.string(forKey: "voice").flatMap(VoiceLanguage.init)
         speak = d.object(forKey: "speak") as? Bool ?? true
         ledger = LedgerStore.load() ?? Ledger()
@@ -292,7 +299,7 @@ final class AppModel: ObservableObject {
 
     /// The page in front belongs to another delivery app: follow the driver.
     private func sensed(_ p: Platform) {
-        guard p.prop22Group != activePlatform.prop22Group else { return }
+        guard p.prop22Group != activePlatform.prop22Group, myApps.contains(p.prop22Group) else { return }
         if p == .amazonFlex { defaults.set(activePlatform.rawValue, forKey: "otherPlatform") }
         activePlatform = p
     }
@@ -360,7 +367,7 @@ final class AppModel: ObservableObject {
         }
         let snap = Shared.ContextSnapshot(pro: plan == .pro, platform: activePlatform.rawValue, perHour: grid,
                                           regimeA: regimeA, tipShare: tipShare, pace: ["shop": pace(shop: true), "drive": pace(shop: false)], speak: speak, voice: voice,
-                                          profileJSON: (try? JSONEncoder().encode(profile)) ?? Data())
+                                          profileJSON: (try? JSONEncoder().encode(profile)) ?? Data(), apps: Array(myApps))
         try? JSONEncoder().encode(snap).write(to: Shared.snapshotURL, options: .atomic)
     }
 

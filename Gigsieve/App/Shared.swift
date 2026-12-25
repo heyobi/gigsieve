@@ -39,6 +39,8 @@ enum Shared {
         var speak: Bool
         var voice: VoiceLanguage?
         var profileJSON: Data
+        /// The apps the driver works with, as Prop 22 groups.
+        var apps: [String]?
     }
 
     static func handOver(_ text: OfferText) {

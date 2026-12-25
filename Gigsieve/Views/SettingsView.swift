@@ -141,6 +141,14 @@ struct AdvancedView: View {
                     Text("Automatic works it out from the finished trips Gigsieve has read.")
                 }
             }
+            Section {
+                ForEach([Platform.uberEats, .amazonFlex, .doorDash, .instacart, .grubhub], id: \.self) { p in
+                    Toggle(p.displayName, isOn: Binding(get: { model.myApps.contains(p.prop22Group) },
+                                                        set: { if $0 { model.myApps.insert(p.prop22Group) } else { model.myApps.remove(p.prop22Group) } }))
+                }
+            } header: { Text("Apps I drive for") } footer: {
+                Text("Gigsieve switches between these by itself, by the page on your screen.")
+            }
             Section("Test version") {
                 Picker("Plan", selection: $model.plan) {
                     Text("Free").tag(AppModel.Plan.free)

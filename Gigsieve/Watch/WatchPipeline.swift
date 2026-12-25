@@ -196,7 +196,8 @@ final class WatchPipeline {
     /// The page itself says which app it is, so the driver need not choose. Rides and food of one company count as one.
     private func sense(_ lines: [String]) -> Platform? {
         guard let onPlatform, let p = AppSense.platform(lines.map { $0.lowercased() }),
-              let now = Self.snapshot().flatMap({ Platform(rawValue: $0.platform) }) else { return nil }
+              let snap = Self.snapshot(), let now = Platform(rawValue: snap.platform),
+              snap.apps?.contains(p.prop22Group) ?? true else { return nil }
         if p.prop22Group != now.prop22Group { onPlatform(p); return p }
         return now
     }
