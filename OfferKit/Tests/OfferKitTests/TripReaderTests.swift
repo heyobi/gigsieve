@@ -85,8 +85,8 @@ final class TripReaderTests: XCTestCase {
             l.record(Delivery(platform: .uberEats, completedAt: at, engagedMinutes: 30, engagedMiles: 5, base: 20, tip: 2,
                               pickupCity: "Los Angeles"))
         }
-        // Floor 12.90, total 22: only 2 of the 9.10 above the floor was tip.
-        XCTAssertEqual(l.tipShareAboveFloor(group: "uber"), 2 / 9.098, accuracy: 0.001)
+        // Floor 12.95 with the rates of January 2027, total 22: only 2 of the 9.05 above the floor was tip.
+        XCTAssertEqual(l.tipShareAboveFloor(group: "uber"), 2 / 9.048, accuracy: 0.001)
         XCTAssertEqual(l.tipShareAboveFloor(group: "doorDash"), 1)
     }
 }

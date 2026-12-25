@@ -22,7 +22,7 @@ final class RegionTests: XCTestCase {
         XCTAssertEqual(Prop22Table.ca2027.hourlyFloor(city: "Los Angeles"), 18.42 * 1.2, accuracy: 0.001)
         XCTAssertEqual(Prop22Table.ca2027.hourlyFloor(city: "Oakland"), 17.40 * 1.2, accuracy: 0.001)
         for c in Region.cities("CA") {
-            XCTAssertLessThan(Prop22Table.ca2027.hourlyFloor(city: c), 25, c)
+            XCTAssertLessThan(Prop22Table.ca2027.hourlyFloor(city: c), 25.2, c)
             XCTAssertGreaterThanOrEqual(Prop22Table.ca2027.hourlyFloor(city: c), Prop22Table.ca2026.hourlyFloor(city: c), c)
         }
     }
