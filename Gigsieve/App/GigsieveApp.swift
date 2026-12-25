@@ -24,6 +24,9 @@ struct GigsieveApp: App {
     @StateObject private var model: AppModel
 
     init() {
+        #if targetEnvironment(simulator)
+        Platform.neutralNames = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-shots", "-neutral"])
+        #endif
         let m = AppModel.shared
         _model = StateObject(wrappedValue: m)
     }

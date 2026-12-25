@@ -20,7 +20,7 @@ struct WeekView: View {
                         Button("Show sample data") { model.showSample() }
                     }
                 }
-                ForEach([("uber", "Uber & Uber Eats"), ("doorDash", "DoorDash")], id: \.0) { group, title in
+                ForEach([("uber", Platform.neutralNames ? "Deliveries" : "Uber & Uber Eats"), ("doorDash", "DoorDash")], id: \.0) { group, title in
                     if model.hasWeek(group) { PlatformWeek(group: group, title: title) }
                 }
                 if model.hasWeek("amazonFlex") { FlexWeek() }
@@ -196,6 +196,6 @@ struct FlexWeek: View {
             LabeledContent("Pay", value: t.nonTipPay + t.tips + t.extra, format: .currency(code: "USD"))
             if t.extra > 0 { LabeledContent("Of it corrections", value: t.extra, format: .currency(code: "USD")) }
             if t.engagedHours > 0 { LabeledContent("Per block hour", value: String(format: "$%.0f/h", (t.nonTipPay + t.tips) / t.engagedHours)) }
-        } header: { Text("Amazon Flex") } footer: { Text("Block hours as scheduled, before car costs: the earnings page shows no miles.") }
+        } header: { Text(Platform.amazonFlex.displayName) } footer: { Text("Block hours as scheduled, before car costs: the earnings page shows no miles.") }
     }
 }

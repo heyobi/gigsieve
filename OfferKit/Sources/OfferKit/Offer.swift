@@ -12,7 +12,11 @@ public enum Platform: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Store pictures only: no company names in them.
+    nonisolated(unsafe) public static var neutralNames = false
+
     public var displayName: String {
+        if Self.neutralNames { return self == .amazonFlex ? "Blocks" : "Deliveries" }
         switch self {
         case .uberEats: return "Uber Eats"
         case .uber: return "Uber"

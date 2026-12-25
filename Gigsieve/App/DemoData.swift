@@ -23,7 +23,7 @@ enum DemoData {
             while t < end {
                 let minutes = r(14, 34), miles = r(2, 9)
                 let platform: Platform = rng.next() % 3 == 0 ? .doorDash : .uberEats
-                let base = r(2.5, 6.5), tip = rng.next() % 4 == 0 ? 0 : r(1, 7)
+                let base = r(4, 8.5), tip = rng.next() % 6 == 0 ? 0 : r(3, 9)
                 let store = stores[Int(rng.next() % UInt64(stores.count))]
                 t = t.addingTimeInterval(minutes * 60)
                 n += 1
@@ -33,12 +33,16 @@ enum DemoData {
                 d.isShop = n % 5 == 0
                 d.shownMinutes = store == "Harbor Grill" ? max(6, minutes - 13) : minutes / (n % 5 == 0 ? 1.35 : 1.05)
                 l.append(.delivered(d))
+                for k in 0..<3 {
+                    l.append(.offerSeen(Offer(platform: platform, pay: base + tip * Double(k) / 2, includesTip: true, minutes: minutes, miles: miles,
+                                              seenAt: t.addingTimeInterval(-minutes * 60 - Double(k) * 40))))
+                }
                 t = t.addingTimeInterval(r(240, 1500))
             }
             l.append(.offline(at: end))
         }
         // Three blocks and one correction, and a week total that one unread order is missing from.
-        for (i, b) in [(9.0, 3.0, 81.0), (33.5, 3.5, 98.0), (57.0, 3.0, 76.5)].enumerated() {
+        for (i, b) in [(9.0, 3.0, 81.0), (33.5, 3.5, 98.0), (57.0, 3.0, 74.0)].enumerated() {
             let end = weekStart.addingTimeInterval((b.0 + b.1) * 3600)
             if i == 0 || end < now {
                 l.append(.delivered(Delivery(platform: .amazonFlex, completedAt: end, engagedMinutes: b.1 * 60, engagedMiles: 0, base: b.2, tip: 0)))

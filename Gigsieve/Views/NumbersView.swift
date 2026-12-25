@@ -16,7 +16,7 @@ struct NumbersView: View {
                     Text("Starts with your next shift: from opening the eye to ending it.").foregroundStyle(.secondary)
                 }
             } header: { Text("Last shift") } footer: {
-                Text("From the orders Gigsieve has read. Open Earnings, then Activity, and scroll through the day with the eye open. Amazon Flex blocks are on the Week page.")
+                Text("From the orders Gigsieve has read. Open Earnings, then Activity, and scroll through the day with the eye open. Delivery blocks are on the Week page.")
             }
             Section {
                 if hours.isEmpty {
