@@ -109,6 +109,9 @@ struct EyeAnswer: View {
             }
         }
         .font(.caption.weight(.heavy))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(state.marks.map { m in m.indices.map { "\($0 + 1) \(m[$0].spoken)" }.joined(separator: ", ") }
+            ?? state.answer?.spoken ?? (state.isOpen ? "Watching" : "Eye closed"))
     }
 }
 

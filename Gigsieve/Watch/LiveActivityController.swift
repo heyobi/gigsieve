@@ -26,7 +26,11 @@ final class LiveActivityController {
     private static let closedEyeLimit: TimeInterval = 15 * 60
 
     /// Removes activities a previous run of the app left behind.
-    static func endLeftovers() { Task { await endAll() } }
+    /// Only those: a panel opened while this runs is ours, and removing it would stop the watching that just began.
+    static func endLeftovers() {
+        let old = Activity<VerdictActivity>.activities
+        Task { for a in old { await a.end(nil, dismissalPolicy: .immediate) } }
+    }
 
     nonisolated static func endAll() async {
         for a in Activity<VerdictActivity>.activities { await a.end(nil, dismissalPolicy: .immediate) }
