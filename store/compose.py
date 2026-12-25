@@ -29,8 +29,19 @@ def background(w, h):
     for y in range(h): g.putpixel((0, y), tuple(int(a[i] + (b[i] - a[i]) * y / (h - 1)) for i in range(3)))
     return g.resize((w, h)).convert('RGBA')
 
-def compose(raw, name, out):
+def on_card(raw):
+    """The real panel over our own drawn offer card, which is where a driver sees it. The test shows it over the Home Screen."""
     shot = Image.open(raw).convert('RGB'); w, h = shot.size
+    card = Image.open(RAW / 'ocr-golden' / 'ocr' / 'good.png').convert('RGB').resize((w, h), Image.LANCZOS)
+    # The panel is pure black with round corners; its lower edge is the last black pixel in a column beside the buttons.
+    px = shot.load(); x = int(w * 0.5); bottom = max(y for y in range(60, int(h * 0.25)) if max(px[x, y]) < 6)
+    left = min(i for i in range(w) if max(px[i, (60 + bottom) // 2]) < 6); top = min(y for y in range(200) if max(px[x, y]) < 6)
+    m = Image.new('L', (w, h), 0); ImageDraw.Draw(m).rounded_rectangle((left, top, w - left, bottom), 118, fill=255)
+    card.paste(shot, (0, 0), m)
+    return card
+
+def compose(raw, name, out):
+    shot = on_card(raw) if raw.parent.name == 'panel' else Image.open(raw).convert('RGB'); w, h = shot.size
     k = min(w, h) / 1206 * (1 if h > w else 0.72)
     c = background(w, h); d = ImageDraw.Draw(c); y = int((120 if h > w else 60) * k)
     for text, bold, size, fill in ((TEXT[name][0], True, 104, 'white'), (TEXT[name][1], False, 56, (190, 236, 232))):

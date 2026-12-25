@@ -67,6 +67,7 @@ final class PanelTests: XCTestCase {
     func testOfferOpensThePanel() {
         let word = springboard.staticTexts["TAKE"]
         let seen = word.waitForExistence(timeout: 45)
+        sleep(2)   // The panel fades its text in.
         shot("1-offer")
         XCTAssertTrue(seen, springboard.debugDescription)
     }
@@ -74,6 +75,7 @@ final class PanelTests: XCTestCase {
     /// The page itself switches the app to Amazon Flex, and the list shows one mark per block.
     func testFlexListShowsAMarkPerBlock() {
         XCTAssertTrue(springboard.staticTexts["TAKE"].waitForExistence(timeout: 45), springboard.debugDescription)
+        sleep(2)
         shot("1-list")
         XCTAssertTrue(springboard.descendants(matching: .any)["1 skip, 2 skip, 3 take"].waitForExistence(timeout: 5), springboard.debugDescription)
         sleep(7)
