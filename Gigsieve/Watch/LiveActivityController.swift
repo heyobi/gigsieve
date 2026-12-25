@@ -102,11 +102,13 @@ final class LiveActivityController {
         case .skip: kind = .skip; title = "New offer: SKIP"
         case .close: kind = .close; title = "New offer: CLOSE CALL"
         }
+        // The guarantee stands under the pay already: the line below it can say something else.
+        let reason = verdict.reasons.first { verdict.prop22Floor == nil || !$0.contains("Prop 22") } ?? verdict.reasons.first ?? ""
         verdictAt = Date()
         // The alert opens the Dynamic Island and plays a sound, so two SKIPs in a row still look like two offers.
-        push(.init(kind: kind, pay: offer.pay, perHour: verdict.netPerHour, reason: verdict.reasons.first ?? "",
+        push(.init(kind: kind, pay: offer.pay, perHour: verdict.netPerHour, reason: reason,
                    prop22Floor: verdict.prop22Floor, extra: offer.isExtra),
-             alert: AlertConfiguration(title: title, body: "\(verdict.reasons.first ?? "")", sound: .default))
+             alert: AlertConfiguration(title: title, body: "\(reason)", sound: .default))
         // An offer is only on screen for about a minute: then go back to waiting, so an old verdict never lingers.
         backToWaiting(after: 60)
     }

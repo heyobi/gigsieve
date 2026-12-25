@@ -66,6 +66,22 @@ final class RouteTrackerTests: XCTestCase {
         XCTAssertEqual(r.offer(order(13, 7, 0.8, "Corner Drugs", 200, extra: true), at: at(200))?.pay, 10)
     }
 
+    /// A closed store: the order is given back, two new ones are offered and the second is accepted.
+    func testCancelledOrderIsNotCounted() {
+        for again in [false, true] {
+            var r = RouteTracker()
+            _ = r.offer(order(12, 21, 4, "Frosty Cone", 0), at: at(0))
+            r.page(["you've arrived", "frosty cone", "pick up 1 order"], isCard: false, at: at(200)); r.page(["frosty cone"], isCard: false, at: at(230))
+            r.page(["thanks for uploading", "submit and cancel"], isCard: false, at: at(300))
+            if again {
+                r.page(["frosty cone"], isCard: false, at: at(320)); r.page(["frosty cone"], isCard: false, at: at(340))
+            } else {
+                _ = r.offer(order(5, 16, 2, "Moon Mart", 400), at: at(400)); _ = r.offer(order(14, 31, 4, "Corner Drugs", 420), at: at(420))
+            }
+            XCTAssertEqual(r.offer(order(13, 20, 7, "Taco Barn", 440, extra: true), at: at(440))?.pay, again ? 12 : 14)
+        }
+    }
+
     func testNothingIsGuessed() {
         var r = RouteTracker()
         _ = r.offer(order(10, 20, 4, "Taco Barn", 0), at: at(0))

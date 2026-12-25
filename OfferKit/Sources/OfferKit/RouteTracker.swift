@@ -36,6 +36,12 @@ public struct RouteTracker: Sendable {
         guard now.timeIntervalSince(lastCard) >= 15, !(open.isEmpty && route == nil) else { return }
         expire(now)
         if lower.contains(where: Self.isIdle) { open = []; route = nil; firstSight = nil; return }
+        // Being cancelled: only its store showing up again would mean that it was kept.
+        if lower.contains(where: Self.isCancelling) {
+            if let r = route { open = [r]; route = nil } else { open = [] }
+            firstSight = nil
+            return
+        }
         let text = lower.map(Self.plain)
         guard let o = open.last(where: { o in
             guard let s = o.store.map(Self.plain), s.count >= 4 else { return false }
@@ -59,6 +65,11 @@ public struct RouteTracker: Sendable {
     static func isIdle(_ l: String) -> Bool {
         let s = l.replacingOccurrences(of: "’", with: "'")
         return ["finding trips", "finding requests", "looking for trips", "you're offline", "go online"].contains { s.contains($0) && s.count <= $0.count + 6 }
+    }
+
+    /// The button on the last page before an order is given back.
+    static func isCancelling(_ l: String) -> Bool {
+        ["submit and cancel", "cancel trip", "cancel order", "trip canceled", "order canceled", "trip cancelled", "order cancelled"].contains { l.contains($0) && l.count <= $0.count + 6 }
     }
 
     private static func plain(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
