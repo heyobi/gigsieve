@@ -27,6 +27,7 @@ final class WatchPipeline {
     private let baseInterval: TimeInterval
     private var repeats = RepeatFilter()
     private var trips = TripReader()
+    private var route = RouteTracker()
     private var earnings = EarningsReader()
     private var lastUndatedHint = Date.distantPast
     private var lastHeatHint = Date.distantPast
@@ -134,6 +135,7 @@ final class WatchPipeline {
                 let ms = Date().timeIntervalSince(t0) * 1000
                 var announce: Offer?
                 var trip: PastTrip?
+                var onto: Offer?
                 self.lock.lock()
                 self.stats.ocrRuns += 1
                 self.stats.ocrMillisTotal += ms
@@ -145,7 +147,9 @@ final class WatchPipeline {
                    self.repeats.isNew(parsed.offer, at: now) {
                     self.stats.offers += 1
                     announce = parsed.offer
+                    onto = self.route.offer(parsed.offer, at: now)
                 }
+                self.route.page(lines.map { $0.lowercased() }, isCard: parsed?.hasButton == true || OfferParser.isUnreadOffer(lines), at: now)
                 if parsed?.hasButton == true, parsed?.confidence ?? 0 >= 0.6 { self.lastOfferAt = now; self.unreadable = 0 }
                 // An offer that cannot be read must not pass in silence: say so, once it is clear it is no half-drawn card.
                 self.unreadable = now.timeIntervalSince(self.lastOfferAt) > 30 && OfferParser.isUnreadOffer(lines) ? self.unreadable + 1 : 0
@@ -156,10 +160,10 @@ final class WatchPipeline {
                 if let trip { Shared.handOver([.trip(trip)]) }
                 if tell { self.onHint?("An offer is open, but I can't read it. This one is yours to judge.") }
                 if let offer = announce {
-                    let text = Shared.OfferText(lines: lines, at: now)
+                    let text = Shared.OfferText(lines: lines, at: now, onto: onto)
                     Shared.handOver(text)
                     Shared.appendRecent(text)
-                    self.speak(offer, on: sensed, now: now)
+                    self.speak(offer, onto: onto, on: sensed, now: now)
                 }
                 self.writeStats(force: announce != nil)
             }
@@ -276,11 +280,11 @@ final class WatchPipeline {
 
     // MARK: verdict without the app (the app may be asleep while the driver app is in front)
 
-    private func speak(_ offer: Offer, on sensed: Platform?, now: Date) {
+    private func speak(_ offer: Offer, onto base: Offer? = nil, on sensed: Platform?, now: Date) {
         guard let snap = Self.snapshot(), snap.speak else { return }
         var o = offer
         o.platform = sensed ?? Platform(rawValue: snap.platform) ?? .other
-        let verdict = Self.verdict(o, snap: snap, now: now)
+        let verdict = ValueModel.extraVerdict(o, onto: base) { Self.verdict($0, snap: snap, now: now) }
         speaker.say(verdict, in: snap.voice)
     }
 

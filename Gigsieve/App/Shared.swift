@@ -19,6 +19,8 @@ enum Shared {
     struct OfferText: Codable, Equatable {
         var lines: [String]
         var at: Date
+        /// For an extra order: the one it is added to.
+        var onto: Offer?
     }
 
     static var snapshotURL: URL { container.appendingPathComponent("context.json") }

@@ -170,7 +170,7 @@ struct Numbers: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             if let h = state.perHour { Text(String(format: "$%.0f/h", h)).font(.title3.weight(.bold)) }
-            if let p = state.pay { Text(p, format: .currency(code: "USD")).font(.caption).foregroundStyle(.secondary) }
+            if let p = state.pay { Text((state.extra == true ? "+" : "") + p.formatted(.currency(code: "USD"))).font(.caption).foregroundStyle(.secondary) }
             if let f = state.prop22Floor { Text(String(format: "Prop 22: $%.0f + tips", f)).font(.caption2).foregroundStyle(.secondary) }
         }
     }

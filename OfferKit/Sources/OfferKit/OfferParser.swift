@@ -20,7 +20,7 @@ public struct OfferParser: Sendable {
     private static let totalWords = ["incl", "includes", "including", "guaranteed", "total", "est", "estimated"]
     private static let noiseWords: Set<String> = [
         "accept", "match", "decline", "reject", "delivery", "deliveries", "exclusive", "request", "new request",
-        "offer", "new offer", "batched delivery", "order", "orders", "pickup", "pick up", "drop off", "dropoff", "tap to accept",
+        "offer", "new offer", "add a delivery", "batched delivery", "order", "orders", "pickup", "pick up", "drop off", "dropoff", "tap to accept",
         "swipe to accept", "includes expected tip", "incl. expected tip", "total", "shop & deliver", "shop and deliver",
         "deliver by", "guaranteed", "details", "see details", "close", "back", "customer dropoff", "customer drop-off",
         "retail pickup", "new offer", "food delivery", "accept offer", "reject offer", "and", "cash on delivery", "doordash pay",
@@ -42,10 +42,11 @@ public struct OfferParser: Sendable {
         // Pay: score every dollar amount and keep the best.
         let anchor = lower.lastIndex { Self.minutes(in: $0) != nil || Self.miles([$0]) != nil || $0.contains("deliver by") } ?? lines.count
         var best: (score: Int, value: Double, index: Int)?
+        let extra = Self.extraPayLine(lines, lower)
         for (i, line) in lines.enumerated() {
             let l = lower[i]
             for v in Self.withTip(l) ?? Self.money(in: line) {
-                var s = 0
+                var s = i == extra ? 9 : 0
                 if Self.isMostlyMoney(line) { s += 3 }
                 if Self.totalWords.contains(where: { l.contains($0) }) { s += 2 }
                 if Self.promoWords.contains(where: { l.contains($0) }) || l.hasPrefix("+") { s -= 3 }
@@ -72,9 +73,9 @@ public struct OfferParser: Sendable {
             var l = lower[i]
             for p in ["pickup:", "pick up:", "from "] where l.hasPrefix(p) { l = String(l.dropFirst(p.count)) }
             l = l.trimmingCharacters(in: .whitespaces)
-            // Only a line with a branch in brackets may hold digits: "7-Eleven (1090 N Oak St)".
+            // Only a line with a branch in brackets may hold digits, "7-Eleven (1090 N Oak St)", or a name that starts like it.
             let name = Self.withoutBranch(l)
-            let digits = name == l ? "[0-9$]" : "[$]|^[0-9]+$"
+            let digits = name == l && l.range(of: #"^\W*\d{1,2}-[a-z]{3}[^0-9$]*$"#, options: .regularExpression) == nil ? "[0-9$]" : "[$]|^[0-9]+$"
             l = name
             return !Self.noiseWords.contains(l) && Self.minutes(in: l) == nil && Self.miles([l]) == nil
                 && l.range(of: digits, options: .regularExpression) == nil
@@ -103,6 +104,7 @@ public struct OfferParser: Sendable {
 
         var offer = Offer(platform: platform, pay: pay.value, includesTip: includesTip, minutes: minutes,
                           miles: miles, stops: stops, store: store, deliverByMinutes: deliverBy, seenAt: now)
+        if pay.index == extra || lower.contains(where: { $0.contains("add a delivery") && $0.count <= 20 }) { offer.isExtra = true }
         if lower.contains(where: { Self.isShopLine($0) || $0.contains("batch earnings") }) {
             offer.isShop = true
             offer.items = lower.lazy.compactMap { Self.capture(#"(\d+) items?(?![a-z])"#, $0).flatMap { Int($0[0]) } }.first
@@ -132,7 +134,7 @@ public struct OfferParser: Sendable {
         // The panel's own app button would keep switching back to the app it names.
         if Platform.allCases.contains(where: { $0 != .other && l.contains($0.displayName.lowercased()) && l.count <= $0.displayName.count + 4 }) { return true }
         let marks = ["you keep $", "your goal is", "takes you about", "to you, waiting", "prop 22", " a mile", " an hour",
-                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $", "read so far", "not read yet", "whole week read"]
+                     "minutes to get there", "miles, over", "pay under $", "eye closed", "not watching", "past trip $", "read so far", "not read yet", "whole week read", "counted on its own"]
         return marks.contains { l.contains($0) } || l.contains("hour") && l.hasSuffix(" block")
             || capture(#"^(\$\d+/h)$"#, l) != nil
     }
@@ -154,6 +156,17 @@ public struct OfferParser: Sendable {
 
     /// "Guaranteed (incl. tips)"
     static func isGuaranteedLine(_ l: String) -> Bool { l.range(of: #"uaranteed\s*\W?incl\S*\s+t[il1]ps"#, options: .regularExpression) != nil }
+
+    /// "+$13.00" standing where the pay stands, right above the time and distance. A bonus has the pay itself above it.
+    static func extraPayLine(_ lines: [String], _ lower: [String]) -> Int? {
+        lines.indices.last { i in
+            guard lines[i].hasPrefix("+"), isMostlyMoney(lines[i]), money(in: lines[i]).count == 1 else { return false }
+            if i > 0, isMostlyMoney(lines[i - 1]), !money(in: lines[i - 1]).isEmpty, !lines[i - 1].hasPrefix("+") { return false }
+            let next = lines.indices.filter { $0 > i && $0 <= i + 3 }
+            guard let t = next.first(where: { minutes(in: lower[$0]) != nil || miles([lower[$0]]) != nil }) else { return false }
+            return !next.contains { $0 < t && !money(in: lines[$0]).isEmpty }
+        }
+    }
 
     /// Uber writes "Guaranteed (incl. tip)", with one tip. DoorDash has "tips".
     static func isUberGuarantee(_ l: String) -> Bool { l.range(of: #"uaranteed\s*\W?incl\S*\s+t[il1]p(?!s)"#, options: .regularExpression) != nil }

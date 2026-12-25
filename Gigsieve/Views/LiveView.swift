@@ -43,7 +43,7 @@ struct VerdictCard: View {
                     Text(last.offer.isShop == true ? "Shop & deliver" : last.offer.store ?? last.offer.platform.displayName)
                         .lineLimit(1)
                     Spacer()
-                    Text(last.offer.pay, format: .currency(code: "USD")).monospacedDigit()
+                    Text((last.offer.isExtra == true ? "+" : "") + last.offer.pay.formatted(.currency(code: "USD"))).monospacedDigit()
                 }
                 .font(.subheadline.weight(.semibold)).opacity(0.85)
                 Text(Theme.word(v.kind))
@@ -55,7 +55,7 @@ struct VerdictCard: View {
                     Text(last.offer.platform == .amazonFlex ? "an hour, before gas" : "an hour, after car costs").font(.subheadline).opacity(0.85)
                 }
                 HStack(spacing: 10) {
-                    if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: k > last.offer.pay ? "Worth $%.2f" : "Keep $%.2f", k)) }
+                    if let k = v.keep { Chip(icon: "wallet.bifold", text: String(format: k > last.offer.pay && last.offer.isExtra != true ? "Worth $%.2f" : "Keep $%.2f", k)) }
                     Chip(icon: "clock", text: time(last.offer, v))
                     if let mi = last.offer.miles { Chip(icon: "road.lanes", text: String(format: "%.1f mi", mi)) }
                 }
