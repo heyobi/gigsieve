@@ -235,7 +235,7 @@ public enum AppSense {
         if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro"])
             || lower.contains(where: { $0.contains("expected tip") || $0.contains("opportunities available") }) { return .uberEats }
         if lower.contains(where: OfferParser.isGuaranteedLine) || has(["doordash pay", "end dash"]) { return .doorDash }
-        if has(["batch earnings", "available batches"]) { return .instacart }
+        if has(["batch earnings", "available batches"]) || lower.contains(where: { $0.contains("batch earnings") && !OfferParser.money(in: $0).isEmpty }) { return .instacart }
         if has(["grubhub"]) || lower.contains("accept offer") && lower.contains("reject offer") { return .grubhub }
         return nil
     }

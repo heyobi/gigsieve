@@ -11,6 +11,7 @@ final class BlockReaderTests: XCTestCase {
         XCTAssertEqual(AppSense.platform(["$9.40", "includes expected tip", "guaranteed"]), .uberEats)
         XCTAssertEqual(AppSense.platform(["uaranteed (incl. tips)", "24.0 mi"]), .doorDash)
         XCTAssertEqual(AppSense.platform(["uber eats"]), .uberEats)
+        XCTAssertEqual(AppSense.platform(["$8.40 batch earnings + $4 tip"]), .instacart)
         XCTAssertTrue(OfferParser.isPanelText("Amazon Flex", fromTop: 0.16), "the button in our own panel")
         XCTAssertFalse(OfferParser.isPanelText("Amazon Flex", fromTop: 0.5))
     }
