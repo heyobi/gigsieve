@@ -64,12 +64,14 @@ public struct FrameSignature: Equatable, Sendable {
     #endif
 }
 
-/// Decides when a frame is worth reading. Keeps the last signature and enforces a minimum interval.
+/// Decides when a frame is worth reading. Compares with the last frame that was read, not with the last one looked at:
+/// a card that comes up in small steps would otherwise never count as a change.
 public struct ChangeGate: Sendable {
     public var minInterval: TimeInterval
     public var threshold: Double
     private var last: FrameSignature?
     private var lastCheck: Date = .distantPast
+    private var again = false
 
     public init(minInterval: TimeInterval = 0.6, threshold: Double = 0.02) {
         self.minInterval = minInterval; self.threshold = threshold
@@ -78,12 +80,20 @@ public struct ChangeGate: Sendable {
     /// True when enough time passed (cheap) — call before building a signature.
     public func wantsFrame(at now: Date) -> Bool { now.timeIntervalSince(lastCheck) >= minInterval }
 
+    /// The last read may have caught a card that was still being drawn: read the whole screen once it has moved at all.
+    public mutating func lookAgain() { again = true }
+
+    /// When the next look is due.
+    public var nextLook: Date { lastCheck.addingTimeInterval(minInterval) }
+
     /// Returns the changed band (or the full frame on the first call) when OCR should run.
     public mutating func check(_ sig: FrameSignature, at now: Date) -> ClosedRange<Double>? {
         lastCheck = now
-        defer { last = sig }
-        guard let prev = last else { return 0...1 }
-        guard sig.difference(prev) >= threshold else { return nil }
+        guard let prev = last else { last = sig; return 0...1 }
+        let d = sig.difference(prev)
+        if again, d >= 0.001 { again = false; last = sig; return 0...1 }
+        guard d >= threshold else { return nil }
+        last = sig
         return sig.changedBand(from: prev) ?? (0...1)
     }
 }

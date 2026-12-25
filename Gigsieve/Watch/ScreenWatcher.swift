@@ -25,6 +25,11 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     private let frames = DispatchQueue(label: "gigsieve.watch.frames", qos: .userInitiated)
     private var stream: SCStream?
     private var pipeline: WatchPipeline?
+    /// What the driver chose to share. Kept so that capture can go on after iOS interrupted it.
+    private var filter: SCContentFilter?
+    private var resuming: Task<Void, Never>?
+    private var startedAt = Date.distantPast
+    private var quickStops = 0
 
     init(onState: @escaping (WatchState) -> Void) {
         self.onState = onState
@@ -63,34 +68,71 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     }
 
     private func finish(error: String?) {
+        resuming?.cancel()
+        resuming = nil
+        filter = nil
         stream = nil
-        pipeline?.finish()
+        if let error { Shared.logStop(error) }
+        pipeline?.finish(reason: error)
         pipeline = nil
         onState(.stopped(error: error))
     }
 
     @MainActor
     private func begin(_ filter: SCContentFilter) async {
+        self.filter = filter
+        quickStops = 0
+        do { try await capture(filter); onState(.running) } catch { finish(error: error.localizedDescription) }
+    }
+
+    /// Starts a stream. The pipeline of an interrupted one goes on, with everything it knows about the shift.
+    @MainActor
+    private func capture(_ filter: SCContentFilter) async throws {
         let config = SCStreamConfiguration()
         // Three quarters of the native pixels: sharper small digits than half, still light on heat and memory.
         let native = UIScreen.main.nativeBounds.size
         config.width = Int(native.width * 0.75)
         config.height = Int(native.height * 0.75)
         // iOS has no frame rate or pixel format setting: WatchPipeline skips frames and reads either format.
-        do {
-            let s = SCStream(filter: filter, configuration: config, delegate: self)
-            try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
-            let p = WatchPipeline(source: .inApp, fast: false)
-            p.onPlatform = onPlatform
-            p.onHint = onHint
-            p.onList = onList
-            p.setOwnScreen(UIApplication.shared.applicationState != .background)
-            pipeline = p
-            stream = s
-            try await s.startCapture()
-            onState(.running)
-        } catch {
-            finish(error: error.localizedDescription)
+        let s = SCStream(filter: filter, configuration: config, delegate: self)
+        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
+        let p = pipeline ?? WatchPipeline(source: .inApp, fast: false)
+        p.onPlatform = onPlatform
+        p.onHint = onHint
+        p.onList = onList
+        p.setOwnScreen(UIApplication.shared.applicationState != .background)
+        pipeline = p
+        stream = s
+        try await s.startCapture()
+        startedAt = Date()
+    }
+
+    /// iOS ended the capture, not the driver: a call, the camera, a locked phone. Try to go on with the same choice for
+    /// the half minute an app may still run without it. If iOS refuses, the driver is told and has to choose again.
+    @MainActor
+    private func resume(after error: NSError) {
+        stream = nil
+        let why = "iOS stopped it: \(error.localizedDescription) (\(error.code))"
+        quickStops = Date().timeIntervalSince(startedAt) < 60 ? quickStops + 1 : 0
+        guard let filter, quickStops < 4 else { finish(error: why); return }
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = app.beginBackgroundTask(withName: "resume") { app.endBackgroundTask(id); id = .invalid }
+        resuming = Task { @MainActor in
+            defer { if id != .invalid { app.endBackgroundTask(id) } }
+            for wait in [0.5, 1.5, 3, 5, 7] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                do {
+                    try await capture(filter)
+                    guard !Task.isCancelled else { return }
+                    resuming = nil
+                    pipeline?.resumed()
+                    return
+                } catch { stream = nil }
+            }
+            guard !Task.isCancelled else { return }
+            finish(error: why)
         }
     }
 
@@ -99,6 +141,8 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
         Task { @MainActor in
             // iOS cannot change the filter of a running stream, so a new choice starts a new one.
+            self.resuming?.cancel()
+            self.resuming = nil
             if let current = self.stream {
                 self.stream = nil
                 self.pipeline?.finish()
@@ -126,7 +170,9 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         Task { @MainActor in
             guard self.stream === stream else { return }
-            self.finish(error: error.localizedDescription)
+            let e = error as NSError
+            // -3817: the driver ended it with iOS's own stop button.
+            if e.code == -3817 { self.finish(error: nil) } else { self.resume(after: e) }
         }
     }
 }

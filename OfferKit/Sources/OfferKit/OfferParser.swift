@@ -139,6 +139,14 @@ public struct OfferParser: Sendable {
             || capture(#"^(\$\d+/h)$"#, l) != nil
     }
 
+    /// Parts of an offer card: worth another look when no whole offer could be made of them.
+    public static func hintsAtCard(_ lines: [String]) -> Bool {
+        let lower = lines.map { $0.lowercased() }
+        guard !isPastTrip(lower) else { return false }
+        if lower.contains(where: { isButton($0) || $0 == "exclusive" || $0.contains("expected tip") || $0.contains("add a delivery") || isUberGuarantee($0) || isGuaranteedLine($0) }) { return true }
+        return lines.contains { isMostlyMoney($0) && !money(in: $0).isEmpty } && lower.contains { minutes(in: $0) != nil || miles([$0]) != nil }
+    }
+
     /// An accept button and money on one page, for when no offer could be made of it.
     public static func isUnreadOffer(_ lines: [String]) -> Bool {
         lines.contains { isButton($0.lowercased()) } && lines.contains { !money(in: $0).isEmpty }

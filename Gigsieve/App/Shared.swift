@@ -103,6 +103,9 @@ enum Shared {
         var offers = 0
         var memoryMB = 0.0
         var memoryPeakMB = 0.0
+        /// Why it ended, and how often capture stopped by itself and went on.
+        var stopReason: String?
+        var resumed: Int?
         /// Warmest the phone got: 0 normal … 3 critical.
         var hottest: Int?
 
@@ -129,6 +132,26 @@ enum Shared {
         (try? Data(contentsOf: statsURL)).flatMap { try? JSONDecoder().decode(WatcherStats.self, from: $0) }
     }
 
+    struct Stop: Codable { var at: Date; var reason: String }
+    static var stopsURL: URL { container.appendingPathComponent("watcher-stops.json") }
+    static func loadStops() -> [Stop] {
+        (try? Data(contentsOf: stopsURL)).flatMap { try? JSONDecoder().decode([Stop].self, from: $0) } ?? []
+    }
+    static func logStop(_ reason: String, at: Date = Date()) {
+        try? JSONEncoder().encode(Array((loadStops() + [Stop(at: at, reason: reason)]).suffix(20))).write(to: stopsURL, options: .atomic)
+    }
+
+    /// At launch: a session that never ended means that the app went away while watching.
+    static func noteLostSession() {
+        guard var s = loadStats(), s.source == .inApp, s.stoppedAt == nil else { return }
+        let heat = ["normal", "warm", "hot", "very hot"][min(max(s.hottest ?? 0, 0), 3)]
+        let why = String(format: "Gigsieve was closed while watching (%.0f MB, phone %@)", s.memoryMB, heat)
+        logStop(why, at: s.updatedAt)
+        s.stoppedAt = s.updatedAt
+        s.stopReason = why
+        try? JSONEncoder().encode(s).write(to: statsURL, options: .atomic)
+    }
+
     static func loadRecent() -> [OfferText] {
         (try? Data(contentsOf: recentURL)).flatMap { try? JSONDecoder().decode([OfferText].self, from: $0) } ?? []
     }
@@ -142,5 +165,6 @@ enum Shared {
     static func clearDiagnostics() {
         try? FileManager.default.removeItem(at: recentURL)
         try? FileManager.default.removeItem(at: statsURL)
+        try? FileManager.default.removeItem(at: stopsURL)
     }
 }

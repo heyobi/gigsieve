@@ -161,8 +161,19 @@ struct WatchCard: View {
             if let line = battery {
                 Label(line, systemImage: "battery.75percent").font(.footnote).foregroundStyle(.secondary)
             }
-            Text("Tip: add the Gigsieve eye to Control Center to start from any app. Then hold the island at the top: the eye pauses, X closes it.")
+            Text("For a break, close the eye instead of ending: opening it again needs no permission for two hours.")
                 .font(.footnote).foregroundStyle(.secondary)
+            DisclosureGroup("Start it from anywhere") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("**Lock Screen:** hold the Lock Screen, Customize, remove the flashlight or camera, add the Gigsieve eye.")
+                    Text("**Control Center:** hold an empty spot, Add a Control, Gigsieve.")
+                    Text("**Back Tap:** Settings, Accessibility, Touch, Back Tap, then the shortcut Start watching.")
+                    Text("**By itself:** Shortcuts, Automation, App, your delivery app, Run Immediately, then Start watching.")
+                    Text("iOS still asks what to share each time watching starts. No app can skip that.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+            }
+            .font(.footnote).tint(.secondary)
         }
         .task {
             while !Task.isCancelled {

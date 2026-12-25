@@ -1,9 +1,20 @@
+import AppIntents
 import OfferKit
 import SwiftUI
 
 /// Swiping the app away must take the panel with it.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationWillTerminate(_ application: UIApplication) { LiveActivityController.endAllNow() }
+}
+
+/// Makes "Start watching" ready for Siri, the Action button, Back Tap and Shortcuts automations.
+struct GigsieveShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: StartWatchingIntent(), phrases: ["Start watching with \(.applicationName)", "Start \(.applicationName)"],
+                    shortTitle: "Start watching", systemImageName: "eye")
+        AppShortcut(intent: FlipEyeIntent(), phrases: ["Open or close the eye in \(.applicationName)"],
+                    shortTitle: "Eye open or closed", systemImageName: "eye.slash")
+    }
 }
 
 @main

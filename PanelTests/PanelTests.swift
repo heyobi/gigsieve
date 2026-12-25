@@ -23,13 +23,17 @@ final class PanelTests: XCTestCase {
         add(a)
     }
 
-    private func holdIsland() {
+    private func holdIsland(opens: Bool = false) {
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
         sleep(1)
+        // Right after the simulator starts, the first press can be lost.
+        if opens, !stop.waitForExistence(timeout: 3) {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)
+        }
     }
 
     func testStopButtonRemovesThePanel() {
-        holdIsland()
+        holdIsland(opens: true)
         shot("1-panel-open")
         XCTAssertTrue(stop.waitForExistence(timeout: 5), springboard.debugDescription)
         stop.tap()
@@ -44,7 +48,7 @@ final class PanelTests: XCTestCase {
     }
 
     func testEyeAndPlatformButtons() {
-        holdIsland()
+        holdIsland(opens: true)
         let close = springboard.buttons["Close the eye"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), springboard.debugDescription)
         close.tap()

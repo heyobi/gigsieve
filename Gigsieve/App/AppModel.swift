@@ -84,6 +84,7 @@ final class AppModel: ObservableObject {
             d.set(true, forKey: "cleaned7")
         }
         // The app was closed while watching: the stretch ended when the watcher last wrote.
+        Shared.noteLostSession()
         if ledger.isOnline {
             ledger.append(.offline(at: Shared.loadStats()?.updatedAt ?? Date()))
             LedgerStore.save(ledger)
@@ -102,7 +103,11 @@ final class AppModel: ObservableObject {
             await LiveActivityController.endAll()
         }
         EyeCommand.switchPlatform = { [weak self] in self?.switchPlatform() }
-        liveActivity.onGone = { [weak self] in self?.stopWatching() }
+        liveActivity.onGone = { [weak self] in
+            guard let self, self.inAppWatching else { return }
+            Shared.logStop(self.eyeOpen ? "The panel was swiped away" : "The eye was closed for two hours")
+            self.stopWatching()
+        }
     }
 
     func previewVoice() {
@@ -350,11 +355,12 @@ final class AppModel: ObservableObject {
             if !ledger.isOnline, ledger.append(.online(platforms: [activePlatform], at: Date())) { LedgerStore.save(ledger) }
             liveActivity.start(platform: activePlatform.displayName)
         case .stopped(let error):
+            let wasWatching = inAppWatching
             inAppWatching = false
             eyeOpen = false
             watchError = error
             if !showingSample, ledger.isOnline, ledger.append(.offline(at: Date())) { LedgerStore.save(ledger); writeSnapshot() }
-            liveActivity.end()
+            if wasWatching, error != nil { liveActivity.lost() } else { liveActivity.end() }
         }
     }
 

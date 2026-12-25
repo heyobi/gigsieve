@@ -32,6 +32,23 @@ struct SetEyeIntent: LiveActivityIntent {
     }
 }
 
+/// Only ever opens the eye, so an automation such as "when my delivery app opens" can run it again and again.
+struct StartWatchingIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Start watching"
+    static let description = IntentDescription("Opens Gigsieve's eye. Does nothing if it is open already.")
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard !EyeCommand.isOpen() else { return .result() }
+        if !EyeCommand.sessionRunning() { try await continueInForeground(alwaysConfirm: false) }
+        EyeCommand.set(true)
+        return .result()
+    }
+}
+
 /// The X on the panel: stop watching and remove the panel, without opening the app.
 struct StopWatchingIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Stop watching"

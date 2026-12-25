@@ -23,7 +23,8 @@ final class LiveActivityController {
     /// The driver swiped the panel away, or left the eye closed for long. No panel means not watching.
     var onGone: () -> Void = {}
     private static let maxAge: TimeInterval = 90
-    private static let closedEyeLimit: TimeInterval = 15 * 60
+    /// Long enough for a break: opening the eye again needs no permission, starting again does.
+    private static let closedEyeLimit: TimeInterval = 2 * 3600
 
     /// Removes activities a previous run of the app left behind.
     /// Only those: a panel opened while this runs is ours, and removing it would stop the watching that just began.
@@ -134,6 +135,17 @@ final class LiveActivityController {
         guard !paused else { return }
         push(.init(kind: .waiting, pay: nil, perHour: nil, reason: text))
         backToWaiting(after: seconds)
+    }
+
+    /// Watching ended without the driver wanting it. The panel stays and says so, with a sound: silence would look like
+    /// a quiet hour.
+    func lost() {
+        reset?.cancel()
+        heartbeat?.cancel()
+        idle?.cancel()
+        paused = false
+        marks = []
+        push(.stopped, alert: AlertConfiguration(title: "Gigsieve stopped watching", body: "Tap the eye to start again.", sound: .default))
     }
 
     func end() {

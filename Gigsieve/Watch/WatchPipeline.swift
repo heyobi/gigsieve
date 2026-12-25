@@ -21,6 +21,12 @@ final class WatchPipeline {
     private var ownScreen = false
     /// Text reads in a row without an offer: a moving map would otherwise keep the reader busy all shift.
     private var misses = 0
+    /// Looks in a row that were asked for because a card seemed half drawn.
+    private var again = 0
+    /// The newest frame that came too early to be looked at. iOS sends none while the screen stands still, so without
+    /// this a page that appears between two looks and then rests would never be read.
+    private var pending: (CVPixelBuffer, CGImagePropertyOrientation)?
+    private var pendingSet = false
     private var readingBlocks = false
     /// The driver is scrolling through earnings: rows must not slip by between two looks.
     private var readingEarnings = false
@@ -57,8 +63,17 @@ final class WatchPipeline {
         writeStats(force: true)
     }
 
-    func finish() {
-        lock.lock(); stats.stoppedAt = Date(); lock.unlock()
+    /// Capture stopped by itself and went on.
+    func resumed() {
+        lock.lock()
+        stats.resumed = (stats.resumed ?? 0) + 1
+        gate = ChangeGate(minInterval: baseInterval, threshold: 0.02)
+        lock.unlock()
+        writeStats(force: true)
+    }
+
+    func finish(reason: String? = nil) {
+        lock.lock(); stats.stoppedAt = Date(); stats.stopReason = reason; pending = nil; lock.unlock()
         writeStats(force: true)
     }
 
@@ -66,6 +81,7 @@ final class WatchPipeline {
     func setPaused(_ p: Bool) {
         lock.lock()
         paused = p
+        pending = nil
         if !p { gate = ChangeGate(minInterval: baseInterval, threshold: 0.02); misses = 0 }
         lock.unlock()
     }
@@ -74,6 +90,7 @@ final class WatchPipeline {
     func setOwnScreen(_ own: Bool) {
         lock.lock()
         ownScreen = own
+        pending = nil
         if !own { gate = ChangeGate(minInterval: baseInterval, threshold: 0.02); misses = 0 }
         lock.unlock()
     }
@@ -91,10 +108,32 @@ final class WatchPipeline {
                                     lowPower: p.isLowPowerModeEnabled, heat: heat)
     }
 
+    private func lookAtPending() {
+        lock.lock()
+        pendingSet = false
+        let p = pending
+        pending = nil
+        lock.unlock()
+        if let p { process(p.0, orientation: p.1) }
+    }
+
     /// Call from the capture callback. Cheap when nothing changed: one 64×128 luma thumbnail.
     func process(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, now: Date = Date()) {
         lock.lock()
-        guard !paused, !ownScreen, !busy, gate.wantsFrame(at: now) else { lock.unlock(); return }
+        guard !paused, !ownScreen else { lock.unlock(); return }
+        guard !busy, gate.wantsFrame(at: now) else {
+            // Not in the broadcast extension, which has little memory.
+            if !fast {
+                pending = (pixels, orientation)
+                if !pendingSet {
+                    pendingSet = true
+                    queue.asyncAfter(deadline: .now() + max(0.1, gate.nextLook.timeIntervalSince(now) + 0.05)) { [weak self] in self?.lookAtPending() }
+                }
+            }
+            lock.unlock()
+            return
+        }
+        pending = nil
         let hot = ProcessInfo.processInfo.thermalState == .critical && now.timeIntervalSince(lastHeatHint) > 300
         if hot { lastHeatHint = now }
         defer { if hot { onHint?("Your phone is very hot. Reading slowly until it cools down.") } }
@@ -121,15 +160,25 @@ final class WatchPipeline {
                     return
                 }
                 if self.handleEarnings(&lines, pixels, orientation, band: band, now: now, started: t0) { return }
+                var band = band
+                func whole() -> Bool { self.parser.parse(lines: lines, platform: .other, now: now).map { $0.hasButton && $0.confidence >= 0.6 } ?? false }
+                var hint = OfferParser.hintsAtCard(lines)
+                // The card may be larger than the part that moved.
+                if hint, band.upperBound - band.lowerBound < 0.9, !whole() {
+                    lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
+                    band = 0...1
+                    hint = OfferParser.hintsAtCard(lines)
+                }
+                // Still being drawn, perhaps: look once or twice more, however little changes until then.
+                let halfDrawn = hint && !whole()
+                self.lock.lock()
+                if !halfDrawn { self.again = 0 } else if self.again < 2 { self.again += 1; self.gate.lookAgain() }
+                if !hint, band.lowerBound < 0.6, band.upperBound > 0.85 { self.repeats.gone(at: now) }
+                self.lock.unlock()
                 let sensed = self.sense(lines)
                 if self.handleBlocks(&lines, pixels, orientation, sensed: sensed, band: band, now: now, started: t0) { return }
                 // A history page: read all of it, not only the part that moved.
                 if OfferParser.isPastTrip(lines.map { $0.lowercased() }) {
-                    lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
-                }
-                // Something offer-like without its button: the card may be larger than the part that moved.
-                if band.upperBound - band.lowerBound < 0.9,
-                   let half = self.parser.parse(lines: lines, platform: .other, now: now), !half.hasButton {
                     lines = (try? TextReader.lines(in: pixels, orientation: orientation, fast: self.fast)) ?? lines
                 }
                 let ms = Date().timeIntervalSince(t0) * 1000

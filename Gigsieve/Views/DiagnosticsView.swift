@@ -4,6 +4,7 @@ import SwiftUI
 struct DiagnosticsView: View {
     @State private var stats: Shared.WatcherStats?
     @State private var recent: [Shared.OfferText] = []
+    @State private var stops: [Shared.Stop] = []
 
     var body: some View {
         Form {
@@ -12,7 +13,8 @@ struct DiagnosticsView: View {
                     row("Watcher", s.source == .inApp ? "In app" : "Broadcast extension")
                     row("Started", s.startedAt.formatted(date: .abbreviated, time: .shortened))
                     row("Last update", s.updatedAt.formatted(date: .omitted, time: .standard))
-                    row("Ended normally", s.stoppedAt == nil ? "Not yet" : "Yes")
+                    row("Ended", s.stoppedAt == nil ? "Still watching" : s.stopReason ?? "By you")
+                    if let n = s.resumed, n > 0 { row("Stopped and went on by itself", "\(n)×") }
                     row("Length", String(format: "%.1f h", s.hours))
                 }
                 Section("Reading") {
@@ -32,6 +34,16 @@ struct DiagnosticsView: View {
                 }
             } else {
                 Section { Text("No watching session yet.").foregroundStyle(.secondary) }
+            }
+            if !stops.isEmpty {
+                Section("When watching stopped by itself") {
+                    ForEach(Array(stops.reversed().enumerated()), id: \.offset) { _, s in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.at.formatted(date: .abbreviated, time: .standard)).font(.caption).foregroundStyle(.secondary)
+                            Text(s.reason).font(.subheadline)
+                        }
+                    }
+                }
             }
             Section {
                 if recent.isEmpty { Text("No offers read yet.").foregroundStyle(.secondary) }
@@ -64,6 +76,7 @@ struct DiagnosticsView: View {
     private func reload() {
         stats = Shared.loadStats()
         recent = Shared.loadRecent()
+        stops = Shared.loadStops()
     }
 
     private func row(_ title: String, _ value: String) -> some View { LabeledContent(title, value: value) }

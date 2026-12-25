@@ -10,6 +10,12 @@ public struct RepeatFilter: Sendable {
 
     public init(window: TimeInterval = 90) { self.window = window }
 
+    /// The place of the card was read and no card is there. The same offer coming back later is worth an answer again.
+    /// A few seconds pass first: one bad read must not make the same card speak twice.
+    public mutating func gone(at now: Date) {
+        if now.timeIntervalSince(lastSeen) >= 12 { last = nil }
+    }
+
     public mutating func isNew(_ offer: Offer, at now: Date) -> Bool {
         let cents = Int((offer.pay * 100).rounded())
         func differ(_ a: Double?, _ b: Double?, by limit: Double) -> Bool {
