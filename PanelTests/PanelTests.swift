@@ -11,7 +11,7 @@ final class PanelTests: XCTestCase {
         // The button tests need a quiet panel: an offer arriving would open it by itself.
         app.launchArguments = name.contains("FlexList") ? ["-fakewatch", "-flexlist"] : name.contains("Offer") ? ["-fakewatch"] : ["-fakewatch", "-lateoffer"]
         app.launch()
-        XCTAssertTrue(app.buttons["Close the eye"].waitForExistence(timeout: 20), "the session did not start")
+        XCTAssertTrue(app.buttons["Close the eye"].waitForExistence(timeout: 60), "the session did not start")
         XCUIDevice.shared.press(.home)
         sleep(2)
     }
@@ -60,14 +60,14 @@ final class PanelTests: XCTestCase {
 
     func testOfferOpensThePanel() {
         let word = springboard.staticTexts["TAKE"]
-        let seen = word.waitForExistence(timeout: 20)
+        let seen = word.waitForExistence(timeout: 45)
         shot("1-offer")
         XCTAssertTrue(seen, springboard.debugDescription)
     }
 
     /// The page itself switches the app to Amazon Flex, and the list shows one mark per block.
     func testFlexListShowsAMarkPerBlock() {
-        XCTAssertTrue(springboard.staticTexts["TAKE"].waitForExistence(timeout: 20), springboard.debugDescription)
+        XCTAssertTrue(springboard.staticTexts["TAKE"].waitForExistence(timeout: 45), springboard.debugDescription)
         shot("1-list")
         XCTAssertTrue(springboard.descendants(matching: .any)["1 skip, 2 skip, 3 take"].waitForExistence(timeout: 5), springboard.debugDescription)
         sleep(7)

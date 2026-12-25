@@ -260,9 +260,9 @@ final class WatchPipeline {
         lock.unlock()
         if changed { onList?(list.marks, list.note) }
         if let best {
+            // The panel first: getting the voice ready can take a second or two.
+            Shared.handOver(Shared.OfferText(lines: best.lines, at: now))
             speak(best.offer(at: now), on: .amazonFlex, now: now)
-            let text = Shared.OfferText(lines: best.lines, at: now)
-            Shared.handOver(text)
             Shared.appendRecent(Shared.OfferText(lines: lines, at: now))
         }
         writeStats(force: best != nil)
