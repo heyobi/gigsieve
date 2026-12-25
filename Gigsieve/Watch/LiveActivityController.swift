@@ -14,6 +14,9 @@ final class LiveActivityController {
     private(set) var paused = false
     private var platform = ""
     private var marks: [VerdictActivity.ContentState.Kind] = []
+    /// Updates go out one after another: sent side by side, an older one could land on top of a verdict.
+    private var sending: Task<Void, Never>?
+    private var verdictAt = Date.distantPast
     private var watch: Task<Void, Never>?
     private var idle: Task<Void, Never>?
     /// The driver swiped the panel away, or left the eye closed for long. No panel means not watching.
@@ -60,7 +63,7 @@ final class LiveActivityController {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(40))
                 guard !Task.isCancelled, let self else { return }
-                await self.activity?.update(self.content(self.state))
+                self.push(self.state)
             }
         }
     }
@@ -94,6 +97,7 @@ final class LiveActivityController {
         case .skip: kind = .skip; title = "New offer: SKIP"
         case .close: kind = .close; title = "New offer: CLOSE CALL"
         }
+        verdictAt = Date()
         // The alert opens the Dynamic Island and plays a sound, so two SKIPs in a row still look like two offers.
         push(.init(kind: kind, pay: offer.pay, perHour: verdict.netPerHour, reason: verdict.reasons.first ?? "",
                    prop22Floor: verdict.prop22Floor),
@@ -106,6 +110,8 @@ final class LiveActivityController {
     func showList(_ kinds: [Verdict.Kind], note text: String) {
         marks = kinds.map { $0 == .take ? .take : $0 == .skip ? .skip : .close }
         guard !paused else { return }
+        // The list and its best block come from the same look but by two ways. Whichever is first, the verdict stays.
+        if state.kind != .waiting, Date().timeIntervalSince(verdictAt) < 2 { push(state); return }
         guard !marks.isEmpty else {
             // The page is gone, and its answer with it. A block just opened gets its own answer right after this.
             reset?.cancel()
@@ -152,7 +158,11 @@ final class LiveActivityController {
         state = s
         guard let activity else { return }
         let c = content(s)
-        Task { await activity.update(c, alertConfiguration: alert) }
+        let before = sending
+        sending = Task {
+            await before?.value
+            await activity.update(c, alertConfiguration: alert)
+        }
     }
 
     private func backToWaiting(after seconds: Double) {
