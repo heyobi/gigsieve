@@ -47,19 +47,25 @@ final class PanelTests: XCTestCase {
         XCTAssertNotEqual(app.state, .runningForeground, "stopping must not open the app")
     }
 
-    func testEyeAndPlatformButtons() {
-        holdIsland(opens: true)
-        let close = springboard.buttons["Close the eye"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5), springboard.debugDescription)
-        close.tap()
+    /// Waits for a panel button. The panel folds up by itself after some seconds, so it is held open again when needed.
+    /// A freshly started CI simulator can show the panel half a minute late and deliver a tap two minutes late.
+    private func panelButton(_ label: String, within seconds: TimeInterval) -> XCUIElement? {
+        let button = springboard.buttons[label], end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if button.waitForExistence(timeout: 3) { return button }
+            if !stop.exists { holdIsland() }
+        }
+        return nil
+    }
+
+    func testEyeAndPlatformButtons() throws {
+        try XCTUnwrap(panelButton("Close the eye", within: 90), springboard.debugDescription).tap()
         // Just installed, the simulator may not know the button's action yet ("There is no metadata for SetEyeIntent").
-        if !springboard.buttons["Open the eye"].waitForExistence(timeout: 20), close.exists { close.tap() }
-        XCTAssertTrue(springboard.buttons["Open the eye"].waitForExistence(timeout: 25))
+        if panelButton("Open the eye", within: 30) == nil, let again = panelButton("Close the eye", within: 5) { again.tap() }
+        XCTAssertNotNil(panelButton("Open the eye", within: 150), springboard.debugDescription)
         shot("1-eye-closed")
-        let uber = springboard.buttons["Reading Uber Eats. Switch delivery app"]
-        XCTAssertTrue(uber.exists, springboard.debugDescription)
-        uber.tap()
-        XCTAssertTrue(springboard.buttons["Reading Amazon Flex. Switch delivery app"].waitForExistence(timeout: 25))
+        try XCTUnwrap(panelButton("Reading Uber Eats. Switch delivery app", within: 20), springboard.debugDescription).tap()
+        XCTAssertNotNil(panelButton("Reading Amazon Flex. Switch delivery app", within: 150), springboard.debugDescription)
         shot("2-flex")
         XCTAssertNotEqual(app.state, .runningForeground)
     }
