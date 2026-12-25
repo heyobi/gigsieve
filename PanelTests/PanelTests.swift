@@ -52,6 +52,8 @@ final class PanelTests: XCTestCase {
         let close = springboard.buttons["Close the eye"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), springboard.debugDescription)
         close.tap()
+        // Just installed, the simulator may not know the button's action yet ("There is no metadata for SetEyeIntent").
+        if !springboard.buttons["Open the eye"].waitForExistence(timeout: 20), close.exists { close.tap() }
         XCTAssertTrue(springboard.buttons["Open the eye"].waitForExistence(timeout: 25))
         shot("1-eye-closed")
         let uber = springboard.buttons["Reading Uber Eats. Switch delivery app"]
