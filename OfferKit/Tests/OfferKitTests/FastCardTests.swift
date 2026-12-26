@@ -36,6 +36,52 @@ final class FastCardTests: XCTestCase {
         XCTAssertNotNil(g.check(FrameSignature(luma: map(40)), at: t + 7))
     }
 
+    /// A dark map with few streets is almost as flat as a card.
+    func testCardOverAPlainDarkMap() {
+        func plain(_ shift: Int) -> [UInt8] {
+            (0..<FrameSignature.width * FrameSignature.height).map { i in
+                let x = i % FrameSignature.width, y = i / FrameSignature.width
+                return (x + shift) % 16 == 0 || (y + shift) % 14 == 0 ? 38 : 64
+            }
+        }
+        let bare = FrameSignature(luma: plain(0)), moved = FrameSignature(luma: plain(5)), up = card(over: plain(5))
+        XCTAssertGreaterThan(bare.flatShare, 0.6)
+        XCTAssertLessThan(moved.freshShare(over: bare), 0.25)
+        XCTAssertGreaterThan(up.freshShare(over: bare), 0.25)
+        var g = ChangeGate(minInterval: 6)
+        g.lookInterval = 0.3
+        XCTAssertNotNil(g.check(bare, at: t))
+        XCTAssertNotNil(g.check(up, at: t + 0.3))
+    }
+
+    func testStorePickupWithoutAnAcceptButton() throws {
+        let page = ["OAK AVE", "Store pickup", "$6.35", "19 mins (3.8 mi) total", "1450 N Example Blvd, North", "Springfield, CA 90000-1234, USA",
+                    "4.92", "Verified", "Cedar Ave & N Elm Dr, Springfield", "I'm interested"]
+        for button in ["I'm interested", "I’m interested", "l'm interested", "Im interested"] {
+            let r = try XCTUnwrap(OfferParser().parse(lines: page.dropLast() + [button], platform: .other), button)
+            XCTAssertTrue(r.hasButton, button)
+            XCTAssertGreaterThanOrEqual(r.confidence, 0.6)
+            XCTAssertEqual(r.offer.pay, 6.35); XCTAssertEqual(r.offer.minutes, 19); XCTAssertEqual(r.offer.miles, 3.8)
+            XCTAssertNil(r.offer.store)
+        }
+        XCTAssertTrue(OfferParser.hintsAtCard(page))
+        XCTAssertTrue(AppSense.isOrderCard(page))
+        XCTAssertEqual(AppSense.platform(page.map { $0.lowercased() }), .uberEats)
+        XCTAssertEqual(Areas.dropOff(page), "Cedar Ave & N Elm Dr, Springfield")
+        XCTAssertFalse(OfferParser.isButton("are you interested in more trips?"))
+    }
+
+    func testShopCardWhoseButtonWasNotRead() throws {
+        let page = ["W OAK BLVD", "Shop & Deliver", "Exclusive", "$6", "28 min • 3.1 mi", "Includes expected tip", "1 item (2 units)",
+                    "Corner Drugs (2100 Example Boulevard)", "S Cedar Ave & Elm St, Springfield"]
+        for p in [page, page + ["Accept"]] {
+            let r = try XCTUnwrap(OfferParser().parse(lines: p, platform: .other))
+            XCTAssertTrue(r.hasButton)
+            XCTAssertEqual(r.offer.pay, 6); XCTAssertEqual(r.offer.minutes, 28); XCTAssertEqual(r.offer.isShop, true); XCTAssertEqual(r.offer.items, 1)
+            XCTAssertEqual(r.offer.store, "Corner Drugs")
+        }
+    }
+
     func testLooksStayCheapButFrequent() {
         XCTAssertLessThanOrEqual(ReadingPace.look(lowPower: false, heat: .warm), 0.3)
         XCTAssertLessThanOrEqual(ReadingPace.look(lowPower: true, heat: .tooHot), 1)

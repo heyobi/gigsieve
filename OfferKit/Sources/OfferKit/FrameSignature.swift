@@ -51,14 +51,24 @@ public struct FrameSignature: Equatable, Sendable {
     /// How much of the lower half is made of rows in one flat tone, as on a card or a list. A map has hardly any
     /// (0…0.11 on real screens, cards 0.33 and more), so an offer card shows itself without any text being read.
     public var flatShare: Double {
-        let rows = 58..<122, columns = 4..<60
-        var flat = 0
-        for y in rows {
+        Double(tones.filter(\.flat).count) / Double(tones.count)
+    }
+
+    /// The middle tone of each row of the lower half, and whether the row is all in that tone.
+    private var tones: [(tone: Int, flat: Bool)] {
+        let columns = 4..<60
+        return (58..<122).map { y in
             let row = luma[(y * Self.width + columns.lowerBound)..<(y * Self.width + columns.upperBound)]
             let middle = Int(row.sorted()[columns.count / 2])
-            if row.filter({ abs(Int($0) - middle) <= 4 }).count * 5 >= columns.count * 4 { flat += 1 }
+            return (middle, row.filter { abs(Int($0) - middle) <= 4 }.count * 5 >= columns.count * 4)
         }
-        return Double(flat) / Double(rows.count)
+    }
+
+    /// How much of the lower half turned into rows of one flat tone that were of another tone before. A dark map with few
+    /// streets is flat itself (up to 0.76), so there a card shows only by its tone. Moving the map does not change that.
+    public func freshShare(over other: FrameSignature) -> Double {
+        let now = tones
+        return Double(zip(now, other.tones).filter { $0.flat && abs($0.tone - $1.tone) > 8 }.count) / Double(now.count)
     }
 
     #if canImport(CoreGraphics)
@@ -115,7 +125,7 @@ public struct ChangeGate: Sendable {
         guard d >= threshold else { return nil }
         let flat = sig.flatShare
         // A card came up over the map: read it now, however warm the phone is and however long nothing happened.
-        if flat >= 0.25, flat - prev.flatShare >= 0.12 {
+        if flat >= 0.25, flat - prev.flatShare >= 0.12 || sig.freshShare(over: prev) >= 0.25 {
             last = sig
             lastRead = now
             return max(sig.changedBand(from: prev)?.lowerBound ?? 0, 0.35)...1

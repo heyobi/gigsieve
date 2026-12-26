@@ -24,7 +24,7 @@ public struct OfferParser: Sendable {
         "swipe to accept", "includes expected tip", "incl. expected tip", "total", "shop & deliver", "shop and deliver",
         "deliver by", "guaranteed", "details", "see details", "close", "back", "customer dropoff", "customer drop-off",
         "retail pickup", "new offer", "food delivery", "accept offer", "reject offer", "and", "cash on delivery", "doordash pay",
-        "heavy pay", "boost included", "earnings estimate", "estimate is based on:",
+        "heavy pay", "store pickup", "verified", "boost included", "earnings estimate", "estimate is based on:",
     ]
 
     /// - Parameters:
@@ -89,7 +89,8 @@ public struct OfferParser: Sendable {
         let above = lower.indices.dropFirst().first { lower[$0].hasPrefix("customer drop") }
             ?? (order.prefix(lines.count - pay.index - 1).contains(where: isStoreLike) ? nil
                 : lower.indices.dropFirst().first { lower[$0].range(of: #"^\d{2,6} [a-z]"#, options: .regularExpression) != nil && Self.miles([lower[$0]]) == nil && isStoreLike($0 - 1) })
-        let store: String? = (above.map { $0 - 1 }.flatMap { isStoreLike($0) ? $0 : nil } ?? order.first(where: isStoreLike)).map { i in
+        // A store pickup names no store, only where it is.
+        let store: String? = lower.contains("store pickup") ? nil : (above.map { $0 - 1 }.flatMap { isStoreLike($0) ? $0 : nil } ?? order.first(where: isStoreLike)).map { i in
             var s = lines[i]
             for p in ["Pickup:", "Pick up:", "From "] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
             return Self.withoutBranch(s).trimmingCharacters(in: .whitespaces)
@@ -155,7 +156,7 @@ public struct OfferParser: Sendable {
     /// Some Uber cards have no button: the driver taps the card. These two lines together appear nowhere else.
     static func isTapCard(_ lower: [String]) -> Bool {
         lower.contains { $0.contains("expected tip") || $0.contains("includes expected") }
-            && lower.contains { $0.contains("total") && minutes(in: $0) != nil && miles([$0]) != nil }
+            && lower.contains { $0.contains("total") && minutes(in: $0) != nil && miles([$0]) != nil || isTimeThenDistance($0) }
             // Here the button may be out of sight or hard to read; no other page has these together.
             || lower.contains(where: isUberGuarantee) && lower.contains(where: isTimeThenDistance)
             || lower.contains { isGuaranteedLine($0) || $0 == "doordash pay" } && lower.contains { miles([$0]) != nil }
@@ -188,7 +189,7 @@ public struct OfferParser: Sendable {
     static func isUberCard(_ lower: [String]) -> Bool {
         if lower.contains(where: isUberGuarantee) { return true }
         guard lower.contains(where: isTimeThenDistance) else { return false }
-        return lower.contains(where: isGuaranteedLine)
+        return lower.contains(where: isGuaranteedLine) || lower.contains(where: isInterested)
             || lower.contains("exclusive") && lower.contains(where: isButton) && lower.contains { !money(in: $0).isEmpty }
     }
 
@@ -210,8 +211,11 @@ public struct OfferParser: Sendable {
     static func isButton(_ l: String) -> Bool {
         // Some buttons count down: "Accept 23", "Accept in 3:59".
         let s = l.replacingOccurrences(of: #"\s+(in\s+)?\d{1,3}(:\d{2})?\W*$"#, with: "", options: .regularExpression)
-        return l.hasPrefix("accept in ") || buttons.contains(s.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
+        return l.hasPrefix("accept in ") || isInterested(l) || buttons.contains(s.trimmingCharacters(in: CharacterSet.alphanumerics.inverted))
     }
+
+    /// "I'm interested": what some Uber cards say instead of "Accept". The I is often read as an l or a 1.
+    static func isInterested(_ l: String) -> Bool { l.range(of: #"^\W*[il1|]?\W?\s?m interested\W*$"#, options: .regularExpression) != nil }
 
     /// "Shop & deliver", "Shop and pay", "1 full-service order"
     static func isShopLine(_ l: String) -> Bool {
