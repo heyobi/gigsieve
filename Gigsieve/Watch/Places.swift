@@ -106,9 +106,13 @@ actor Places {
         d.source = MKMapItem(placemark: MKPlacemark(coordinate: here.coordinate))
         d.destination = item
         d.transportType = .automobile
+        // A block hours or days away: what counts is the traffic when it starts.
+        let later = t.start.flatMap { $0.timeIntervalSinceNow > 7200 ? $0 : nil }
+        if let later { d.arrivalDate = later }
         guard let eta = try? await MKDirections(request: d).calculateETA() else { return nil }
         let minutes = eta.expectedTravelTime / 60
         guard minutes < 240 else { return nil }
+        if later != nil { return .init(travel: minutes, atStart: true) }
         return .init(travel: minutes, lateBy: t.start.map { (Date().timeIntervalSince($0)) / 60 + minutes })
     }
 }

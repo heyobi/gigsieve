@@ -107,8 +107,22 @@ final class BlockReaderTests: XCTestCase {
     }
 
     func testScheduledBlocksAndOurOwnScreenAreIgnored() {
-        XCTAssertTrue(BlockReader.blocks(["Harborside (HXT2) - Parcels", "Friday, 1/8", "15:45 - 19:15 • (3 hr 30 min)", "$110.00",
-                                          "Amazon's contribution is $110.00 for delivering this", "Forfeit block"]).isEmpty)
+        // The page of one own block is judged when opened; the schedule itself is not.
+        let own = ["Schedule Details", "Harborside (HXT2)-Amazon.com", "100 N. Example Way, Harborside, CA, US, 90000", "Friday, 1/8",
+                   "05:15 - 08:45 • (3 hr 30 min)", "$110.00", "Amazon's contribution is $110.00 for delivering this",
+                   "block. This block is not eligible for in-app customer tips.", "Forfeit block"]
+        XCTAssertEqual(BlockReader.blocks(own), [Block(pay: 110, minutes: 210, window: "05:15 - 08:45", place: "Harborside (HXT2)-Amazon.com")])
+        XCTAssertTrue(BlockReader.isOwn(own)); XCTAssertTrue(BlockReader.isDetails(own))
+        XCTAssertEqual(BlockReader.address(own), "100 N. Example Way, Harborside, CA, US, 90000")
+        XCTAssertEqual(AppSense.platform(own.map { $0.lowercased() }), .amazonFlex)
+        XCTAssertFalse(AppSense.isOrderCard(own)); XCTAssertFalse(EarningsReader.isEarningsPage(own.map { $0.lowercased() }))
+        XCTAssertFalse(BlockReader.isOwn(["Offer details", "Harborside (HXT2)", "05:15 - 08:45", "$110.00", "Decline", "Schedule"]))
+        var o = Offer(platform: .amazonFlex, pay: 110, minutes: 210)
+        o.owned = true
+        o.facts = .init(travel: 30, atStart: true)
+        let v = ValueModel().decide(o, profile: DriverProfile(), context: nil)
+        XCTAssertTrue(v.reasons[0].hasPrefix("Already yours. 30 minutes away with traffic at that hour"))
+        XCTAssertTrue(OfferParser.isPanelText(v.reasons[0], fromTop: 0.15))
         // Seen on a real phone: our own card was read back and grew by the travel time.
         XCTAssertTrue(OfferParser.isOwnScreen(["gigsieve", "$110.00", "take", "$30", "an hour, before gas", "230 min"]))
         XCTAssertFalse(OfferParser.isOwnScreen(["harborside (hxt2) - parcels", "15:45 - 19:15", "$110.00"]))

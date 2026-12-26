@@ -276,11 +276,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func handle(lines: [String], platform: Platform, now: Date = Date(), aloud: Bool = true, onto base: Offer? = nil) {
+    func handle(lines: [String], platform: Platform, now: Date = Date(), aloud: Bool = true, onto base: Offer? = nil, owned: Bool? = nil) {
         let read = platform == .amazonFlex ? BlockReader.blocks(lines).first?.offer(at: now)
             : parser.parse(lines: lines, platform: platform, now: now)?.offer
         guard var offer = read else { return }
         offer.avoid = Areas.match(lines, areas: profile.avoidAreas)
+        offer.owned = owned
         let verdict = ValueModel.extraVerdict(offer, onto: base) { decide($0, now: now) }
         last = (offer, verdict, lines)
         if speak && aloud { speaker.say(verdict, in: voice) }
@@ -296,9 +297,9 @@ final class AppModel: ObservableObject {
             sensed(AppSense.platform(text.lines.map { $0.lowercased() }) ?? .uberEats)
             if activePlatform == .amazonFlex { switchPlatform() }
         }
-        handle(lines: text.lines, platform: activePlatform, now: text.at, aloud: false, onto: text.onto)
+        handle(lines: text.lines, platform: activePlatform, now: text.at, aloud: false, onto: text.onto, owned: text.owned)
         if let last { liveActivity.show(offer: last.offer, verdict: last.verdict) }
-        if let o = last?.offer, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
+        if let o = last?.offer, o.owned != true, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
         refreshToday()
         if let o = last?.offer, useMaps { addFacts(o, text) }
     }

@@ -24,6 +24,8 @@ enum Shared {
         /// For a block: when it starts and the address of its station, where the page shows them.
         var start: Date?
         var station: String?
+        /// The block is already on the driver's schedule.
+        var owned: Bool?
     }
 
     static var snapshotURL: URL { container.appendingPathComponent("context.json") }

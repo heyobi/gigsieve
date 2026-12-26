@@ -55,18 +55,22 @@ public struct Offer: Codable, Equatable, Sendable {
     public var isExtra: Bool?
     /// The area the driver would rather avoid that this order goes to, as they named it.
     public var avoid: String?
+    /// A block already on the driver's schedule: judged when its page is opened, never counted as an offer.
+    public var owned: Bool?
     /// What the map says, when the driver switched it on.
     public var facts: Facts?
 
     public struct Facts: Codable, Equatable, Sendable {
         /// Restaurants and food stores around the drop-off: where the next order would come from.
         public var foodNearby: Int?
-        /// Minutes by car to the station of a block, with the traffic of now.
+        /// Minutes by car to the station of a block, with the traffic of now or, for a later block, of its start.
         public var travel: Double?
+        /// The minutes are for the traffic at the start of the block.
+        public var atStart: Bool?
         /// How many minutes after its start the driver would get there. Negative: early.
         public var lateBy: Double?
-        public init(foodNearby: Int? = nil, travel: Double? = nil, lateBy: Double? = nil) {
-            self.foodNearby = foodNearby; self.travel = travel; self.lateBy = lateBy
+        public init(foodNearby: Int? = nil, travel: Double? = nil, lateBy: Double? = nil, atStart: Bool? = nil) {
+            self.foodNearby = foodNearby; self.travel = travel; self.lateBy = lateBy; self.atStart = atStart
         }
     }
 

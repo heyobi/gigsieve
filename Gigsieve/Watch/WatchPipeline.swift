@@ -340,6 +340,7 @@ final class WatchPipeline {
             var text = Shared.OfferText(lines: best.lines, at: now)
             text.start = BlockReader.start(best, in: lines, now: now)
             text.station = BlockReader.isDetails(lines) ? BlockReader.address(lines) : nil
+            text.owned = BlockReader.isOwn(lines) ? true : nil
             Shared.handOver(text)
             speak(best.offer(at: now), text, on: .amazonFlex, now: now)
             Shared.appendRecent(Shared.OfferText(lines: lines, at: now))

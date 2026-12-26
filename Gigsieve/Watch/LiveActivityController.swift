@@ -98,10 +98,11 @@ final class LiveActivityController {
         guard !paused else { return }
         let kind: VerdictActivity.ContentState.Kind
         let title: LocalizedStringResource
+        let own = offer.owned == true
         switch verdict.kind {
-        case .take: kind = .take; title = "New offer: TAKE"
-        case .skip: kind = .skip; title = "New offer: SKIP"
-        case .close: kind = .close; title = "New offer: CLOSE CALL"
+        case .take: kind = .take; title = own ? "Your block: TAKE" : "New offer: TAKE"
+        case .skip: kind = .skip; title = own ? "Your block: SKIP" : "New offer: SKIP"
+        case .close: kind = .close; title = own ? "Your block: CLOSE CALL" : "New offer: CLOSE CALL"
         }
         // The guarantee stands under the pay already: the line below it can say something else.
         let reason = verdict.reasons.first { verdict.prop22Floor == nil || !$0.contains("Prop 22") } ?? verdict.reasons.first ?? ""

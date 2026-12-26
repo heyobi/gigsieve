@@ -200,8 +200,14 @@ public struct ValueModel: Sendable {
         let length = [h > 0 ? "\(h) hour\(h == 1 ? "" : "s")" : nil, m > 0 ? "\(m) minutes" : nil].compactMap { $0 }.joined(separator: " ")
         var kind: Verdict.Kind = perHour >= bar ? .take : (perHour < bar * 0.9 ? .skip : .close)
         let travel = o.facts?.travel ?? p.stationMinutes
-        var reasons = [length + " block", String(format: o.facts?.travel == nil ? "Counts %.0f minutes to get there. Gas and extra tips not included"
-                                                 : "%.0f minutes away with traffic now. Gas and extra tips not included", travel)]
+        var reasons = [length + " block"]
+        if o.facts?.travel == nil {
+            reasons.append(String(format: "Counts %.0f minutes to get there. Gas and extra tips not included", travel))
+        } else {
+            // A measured way says more than the length, and the panel has room for the first line only.
+            reasons.insert(String(format: o.facts?.atStart == true ? "%.0f minutes away with traffic at that hour. Gas and extra tips not included"
+                                      : "%.0f minutes away with traffic now. Gas and extra tips not included", travel), at: 0)
+        }
         if let late = o.facts?.lateBy {
             if late > 0 {
                 // A few minutes can be made up or not; more than that cannot.
@@ -209,6 +215,7 @@ public struct ValueModel: Sendable {
                 reasons.insert(String(format: "%.0f minutes away: you would be %.0f late", travel, max(1, late)), at: 0)
             } else if late > -60 { reasons.insert(String(format: "%.0f minutes away: there %.0f minutes early", travel, -late), at: 0) }
         }
+        if o.owned == true { reasons[0] = "Already yours. " + reasons[0] }
         return Verdict(kind: kind, value: perHour / bar - 1, netPerHour: perHour, payPerMile: nil, reasons: reasons,
                        usedModel: false, realMinutes: o.engagedMinutes + travel, speaksMinutes: false)
     }

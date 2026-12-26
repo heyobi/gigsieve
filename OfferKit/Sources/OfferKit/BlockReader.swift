@@ -32,7 +32,7 @@ public struct Block: Equatable, Sendable {
 public enum BlockReader {
     public static func blocks(_ raw: [String]) -> [Block] {
         let lines = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !isScheduled(lines), !EarningsReader.isFlexPage(lines.map { $0.lowercased() }) else { return [] }
+        guard isOwn(lines) || !isScheduled(lines), !EarningsReader.isFlexPage(lines.map { $0.lowercased() }) else { return [] }
         let pays = lines.indices.filter { isPay(lines[$0]) }
         let times = lines.indices.filter { duration(lines[$0]) != nil }
         guard let firstPay = pays.first, let firstTime = times.first else { return [] }
@@ -86,10 +86,15 @@ public enum BlockReader {
     /// The page of one block the driver tapped. It deserves an answer whatever the answer is.
     public static func isDetails(_ raw: [String]) -> Bool {
         let l = raw.map { $0.lowercased() }
-        return l.contains("schedule") && l.contains("decline") || l.contains { $0.contains("offer details") }
+        return l.contains("schedule") && l.contains("decline") || l.contains { $0.contains("offer details") } || isOwn(raw)
     }
 
-    /// A block the driver already has: nothing left to decide.
+    /// The page of one block the driver already has. Opened on purpose, so it is judged too, but never as a new offer.
+    public static func isOwn(_ raw: [String]) -> Bool {
+        raw.contains { let l = $0.lowercased(); return l == "forfeit block" || l == "schedule details" }
+    }
+
+    /// The driver's own schedule: nothing left to decide.
     static func isScheduled(_ raw: [String]) -> Bool {
         raw.contains { let l = $0.lowercased(); return l.contains("forfeit") || l.contains("schedule details") || l.contains("scheduled to deliver") || l == "your schedule" || l.contains("upcoming offers") }
     }
