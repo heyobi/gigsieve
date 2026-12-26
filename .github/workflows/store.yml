@@ -1,10 +1,10 @@
 name: Store record
 
-# Started by hand only. "state" reads what the App Store record still lacks, "setup" fills it. Neither submits anything.
+# Started by hand only. "state" reads what the App Store record still lacks, "pro" makes only the Pro purchase, "setup" fills everything. None submits anything.
 on:
   workflow_dispatch:
     inputs:
-      action: { type: choice, options: [state, setup], default: state }
+      action: { type: choice, options: [state, pro, setup], default: state }
       build: { description: 'Build number for the version', default: '' }
 
 jobs:
@@ -21,4 +21,6 @@ jobs:
       - if: inputs.action == 'setup'
         env: { BUILD: "${{ inputs.build }}" }
         run: node scripts/asc.cjs store-setup "$BUILD" 6820301573
+      - if: inputs.action == 'pro'
+        run: node scripts/asc.cjs store-setup '' '' Pro
       - run: node scripts/asc.cjs store-state

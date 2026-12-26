@@ -250,6 +250,13 @@ async function storeState() {
     await show('  names', `/v1/appInfos/${i.id}/appInfoLocalizations`, (r) => r.data.map((l) => [l.attributes.locale, l.attributes.name, l.attributes.subtitle, l.attributes.privacyPolicyUrl]));
   }
   await show('iap', `/v1/apps/${app.id}/inAppPurchasesV2`, (r) => r.data.map((p) => [p.id, p.attributes.productId, p.attributes.state]));
+  for (const p of (await api('GET', `/v1/apps/${app.id}/inAppPurchasesV2`)).data) {
+    console.log('  iap', p.attributes.name, p.attributes.inAppPurchaseType, 'family', p.attributes.familySharable);
+    await show('  iap texts', `/v2/inAppPurchases/${p.id}/inAppPurchaseLocalizations`, (r) => r.data.map((l) => [l.attributes.locale, l.attributes.name, l.attributes.description]));
+    await show('  iap price', `/v1/inAppPurchasePriceSchedules/${p.id}/manualPrices?include=inAppPurchasePricePoint,territory`, (r) => (r.included || []).map((x) => x.attributes.customerPrice || x.id));
+    await show('  iap countries', `/v1/inAppPurchaseAvailabilities/${p.id}/availableTerritories`, (r) => r.data.map((t) => t.id));
+    await show('  iap picture', `/v2/inAppPurchases/${p.id}/appStoreReviewScreenshot`, (r) => r.data?.attributes.assetDeliveryState?.state);
+  }
   await show('price', `/v1/apps/${app.id}/appPriceSchedule`, (r) => r.data?.id);
   await show('countries', `/v1/apps/${app.id}/appAvailabilityV2`, (r) => r.data?.id);
   await show('submissions', `/v1/reviewSubmissions?filter[app]=${app.id}`, (r) => r.data.map((s) => s.attributes.state));
@@ -258,8 +265,8 @@ async function storeState() {
 
 // Fills the App Store record from store/listing.json: texts, category, age rating, price, country, Pro and pictures.
 // Submits nothing. Can be run again: what exists is updated. The review contact is copied from an earlier app of the
-// same account and never printed.
-async function storeSetup(buildNumber, contactApp) {
+// same account and never printed. `only` limits the run to steps whose name starts with it, e.g. 'Pro'.
+async function storeSetup(buildNumber, contactApp, only = '') {
   const { texts, iap, review } = JSON.parse(fs.readFileSync('store/listing.json', 'utf8'));
   const rel = (type, id) => ({ data: { type, id } });
   const app = (await api('GET', `/v1/apps?filter[bundleId]=${encodeURIComponent(env('BUNDLE_ID'))}`)).data[0].id;
@@ -268,6 +275,7 @@ async function storeSetup(buildNumber, contactApp) {
   if (!version || !info) fail('No version in preparation.');
   const problems = [];
   const step = async (name, f) => {
+    if (!name.startsWith(only)) return;
     try { await f(); console.log(`ok   ${name}`); } catch (e) { problems.push(name); console.log(`FAIL ${name}: ${e.message.slice(0, 600)}`); }
   };
   const page = 'https://github.com/heyobi/gigsieve';
@@ -324,7 +332,7 @@ async function storeSetup(buildNumber, contactApp) {
   await step('Pro', async () => {
     const productId = `${env('BUNDLE_ID')}.pro`;
     pro = (await api('GET', `/v1/apps/${app}/inAppPurchasesV2`)).data.find((x) => x.attributes.productId === productId)
-      || (await api('POST', '/v2/inAppPurchases', { data: { type: 'inAppPurchases', attributes: { name: 'Gigsieve Pro', productId, inAppPurchaseType: 'NON_CONSUMABLE', familySharable: true, reviewNote: iap.note }, relationships: { app: rel('apps', app) } } })).data;
+      || (await api('POST', '/v2/inAppPurchases', { data: { type: 'inAppPurchases', attributes: { name: 'Gigsieve Pro', productId, inAppPurchaseType: 'NON_CONSUMABLE', familySharable: false, reviewNote: iap.note }, relationships: { app: rel('apps', app) } } })).data;
   });
   if (pro) {
     await step('Pro texts', async () => {
@@ -384,7 +392,7 @@ const commands = {
   profile: () => profile(args[0], args[1]),
   crashes: () => crashes(args[0], args[1]),
   'store-state': () => storeState(),
-  'store-setup': () => storeSetup(args[0], args[1]),
+  'store-setup': () => storeSetup(args[0], args[1], args[2]),
 };
 if (!commands[cmd]) fail(`Bilinmeyen komut: ${cmd}`);
 commands[cmd]().catch((e) => fail(e.message));
