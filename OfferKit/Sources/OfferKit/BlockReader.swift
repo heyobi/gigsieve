@@ -101,6 +101,40 @@ public enum BlockReader {
         return r.map { String(s[$0]) }
     }
 
+    /// When a block starts. Nil unless the page shows its date: a block of tomorrow must not count as missed.
+    public static func start(_ b: Block, in raw: [String], now: Date, calendar: Calendar = .current) -> Date? {
+        guard let w = b.window, let row = raw.firstIndex(where: { windowText($0) == w }),
+              let day = raw[...row].reversed().lazy.compactMap({ date($0, now: now, calendar: calendar) }).first,
+              let m = OfferParser.capture(#"(\d{1,2}):(\d{2})\s*(am|pm)?\s*(?:-|–|—|to)\s*(\d{1,2}):(\d{2})\s*(am|pm)?"#, w),
+              let h = Int(m[0]), let min = Int(m[1]), let h2 = Int(m[3]), let min2 = Int(m[4]) else { return nil }
+        func clock(_ h: Int, _ half: String) -> Int { half == "pm" ? h % 12 + 12 : half == "am" ? h % 12 : h }
+        var at = clock(h, m[2].isEmpty ? m[5] : m[2]) * 60 + min
+        // "11:00 - 2:30 PM": the start was in the morning.
+        if m[2].isEmpty, m[5] == "pm", at > clock(h2, "pm") * 60 + min2 { at -= 720 }
+        return calendar.date(byAdding: .minute, value: at, to: calendar.startOfDay(for: day))
+    }
+
+    /// "Friday, 1/8": the year is the one that puts it nearest to today.
+    private static func date(_ s: String, now: Date, calendar: Calendar) -> Date? {
+        let l = s.lowercased().trimmingCharacters(in: .whitespaces)
+        if l == "today" || l.hasPrefix("today,") { return now }
+        guard s.count <= 24, let m = OfferParser.capture(#"^[a-z]+,? (\d{1,2})/(\d{1,2})$"#, l), let month = Int(m[0]), let day = Int(m[1]),
+              (1...12).contains(month), (1...31).contains(day) else { return nil }
+        let year = calendar.component(.year, from: now)
+        return (year - 1...year + 1).compactMap { calendar.date(from: DateComponents(year: $0, month: month, day: day, hour: 12)) }
+            .min { abs($0.timeIntervalSince(now)) < abs($1.timeIntervalSince(now)) }
+    }
+
+    /// The station's address on the page of a block.
+    public static func address(_ raw: [String]) -> String? {
+        raw.first { $0.range(of: #"^\d{1,6} .*[A-Za-z].*,.*[A-Za-z]"#, options: .regularExpression) != nil && windowMinutes($0) == nil }
+    }
+
+    /// "NXT1" of "Northtown CA (NXT1) - Same-Day".
+    public static func stationCode(_ place: String?) -> String? {
+        place.flatMap { p in p.range(of: #"\([A-Z]{2,4}\d{1,2}\)"#, options: .regularExpression).map { String(p[$0].dropFirst().dropLast()) } }
+    }
+
     static func duration(_ s: String) -> Double? { windowMinutes(s) ?? OfferParser.minutes(in: s.lowercased()) }
 
     static func windowMinutes(_ s: String) -> Double? {

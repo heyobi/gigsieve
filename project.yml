@@ -54,7 +54,8 @@ targets:
         UILaunchScreen: {}
         # Spoken verdicts while the driver app is in front (like turn-by-turn voice prompts).
         # screen-capture: the iOS 27 in-app watcher.
-        UIBackgroundModes: [audio, screen-capture]
+        UIBackgroundModes: [audio, screen-capture, location]
+        NSLocationWhenInUseUsageDescription: Used only if you switch on Apple Maps, to work out how long the way to a station takes right now.
         NSSupportsLiveActivities: true
         NSScreenCaptureUsageDescription: Gigsieve reads delivery offers on your screen to tell you what they are worth. Images are never saved or sent.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

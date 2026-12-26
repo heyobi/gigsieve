@@ -48,6 +48,8 @@ final class WatchPipeline {
     var onPlatform: ((Platform) -> Void)?
     /// In the app only: the answers for a list of blocks and a line about it. Empty when the list is gone.
     var onList: (([Verdict.Kind], String) -> Void)?
+    /// In the app only, when the driver switched Apple Maps on: what the map knows about an offer. Waits a moment at most.
+    var facts: ((Offer, Shared.OfferText) async -> Offer.Facts?)?
     /// In the app only: a short message for the panel.
     var onHint: ((String) -> Void)?
     private var blocks = BlockWatcher()
@@ -97,7 +99,8 @@ final class WatchPipeline {
         lock.unlock()
     }
 
-    private var interval: TimeInterval {
+    /// Call with the lock held. Heat and power change while nothing is read, so this is set before every look.
+    private func setPace() {
         let p = ProcessInfo.processInfo
         let heat: ReadingPace.Heat = switch p.thermalState {
         case .nominal: .cool
@@ -106,8 +109,18 @@ final class WatchPipeline {
         case .critical: .tooHot
         @unknown default: .warm
         }
-        return ReadingPace.interval(base: baseInterval, list: readingBlocks || readingEarnings, misses: misses,
+        gate.lookInterval = ReadingPace.look(lowPower: p.isLowPowerModeEnabled, heat: heat)
+        gate.minInterval = ReadingPace.interval(base: baseInterval, list: readingBlocks || readingEarnings, misses: misses,
                                     lowPower: p.isLowPowerModeEnabled, heat: heat)
+    }
+
+    /// Call with the lock held. Not in the broadcast extension, which has little memory.
+    private func keep(_ pixels: CVPixelBuffer, _ orientation: CGImagePropertyOrientation, now: Date) {
+        guard !fast else { return }
+        pending = (pixels, orientation)
+        guard !pendingSet else { return }
+        pendingSet = true
+        queue.asyncAfter(deadline: .now() + max(0.1, gate.nextLook.timeIntervalSince(now) + 0.02)) { [weak self] in self?.lookAtPending() }
     }
 
     private func lookAtPending() {
@@ -124,14 +137,7 @@ final class WatchPipeline {
         lock.lock()
         guard !paused, !ownScreen else { lock.unlock(); return }
         guard !busy, gate.wantsFrame(at: now) else {
-            // Not in the broadcast extension, which has little memory.
-            if !fast {
-                pending = (pixels, orientation)
-                if !pendingSet {
-                    pendingSet = true
-                    queue.asyncAfter(deadline: .now() + max(0.1, gate.nextLook.timeIntervalSince(now) + 0.05)) { [weak self] in self?.lookAtPending() }
-                }
-            }
+            keep(pixels, orientation, now: now)
             lock.unlock()
             return
         }
@@ -140,7 +146,9 @@ final class WatchPipeline {
         if hot { lastHeatHint = now }
         defer { if hot { onHint?("Your phone is very hot. Reading slowly until it cools down.") } }
         stats.framesLooked += 1
+        setPace()
         guard let sig = Self.signature(pixels), let band = gate.check(sig, at: now) else {
+            if gate.withheld { keep(pixels, orientation, now: now) }
             lock.unlock(); writeStats(); return
         }
         busy = true
@@ -171,6 +179,11 @@ final class WatchPipeline {
                     area = 0...1
                     hint = OfferParser.hintsAtCard(lines)
                 }
+                // Still not whole: the card alone, without the map, is often read better.
+                if hint, !self.fast, !whole(), let card = try? TextReader.lines(in: pixels, orientation: orientation, fast: false, band: 0.42...1),
+                   self.parser.parse(lines: card, platform: .other, now: now).map({ $0.hasButton && $0.confidence >= 0.6 }) ?? false {
+                    lines = card
+                }
                 // Still being drawn, perhaps: look once or twice more, however little changes until then.
                 let halfDrawn = hint && !whole()
                 self.lock.lock()
@@ -193,7 +206,6 @@ final class WatchPipeline {
                 self.stats.ocrMillisMax = max(self.stats.ocrMillisMax, ms)
                 let parsed = self.parser.parse(lines: lines, platform: .other, now: now)
                 self.misses = parsed?.hasButton == true ? 0 : self.misses + 1
-                self.gate.minInterval = self.interval
                 if let parsed, parsed.hasButton, parsed.confidence >= 0.6,
                    self.repeats.isNew(parsed.offer, at: now) {
                     self.stats.offers += 1
@@ -214,7 +226,7 @@ final class WatchPipeline {
                     let text = Shared.OfferText(lines: lines, at: now, onto: onto)
                     Shared.handOver(text)
                     Shared.appendRecent(text)
-                    self.speak(offer, lines: lines, onto: onto, on: sensed, now: now)
+                    self.speak(offer, text, on: sensed, now: now)
                 }
                 self.writeStats(force: announce != nil)
             }
@@ -239,7 +251,6 @@ final class WatchPipeline {
         let hint = r.undated > 0 && r.items.isEmpty && now.timeIntervalSince(lastUndatedHint) > 20
         if hint { lastUndatedHint = now }
         misses = 0
-        gate.minInterval = interval
         busy = false
         lock.unlock()
         if !r.items.isEmpty { Shared.handOver(r.items) }
@@ -288,7 +299,6 @@ final class WatchPipeline {
             if left { lastPage = .other; lastList = ([], ""); blocks.closed() }
             stats.ocrRuns += 1
             stats.ocrMillisTotal += Date().timeIntervalSince(started) * 1000
-            gate.minInterval = interval
             busy = false
             lock.unlock()
             if left { onList?([], "") }
@@ -316,7 +326,6 @@ final class WatchPipeline {
             best = blocks.best(found, profile: profile, at: now)
         }
         if best != nil { stats.offers += 1 }
-        gate.minInterval = interval
         // Silence must not look like a fault: the panel says what is on the list even when nothing is worth a sound.
         let list: (marks: [Verdict.Kind], note: String) = BlockReader.isDetails(lines) ? ([], "")
             : (BlockReader.verdicts(found, profile: profile), BlockReader.summary(found, profile: profile) ?? "")
@@ -328,8 +337,11 @@ final class WatchPipeline {
         if changed { onList?(list.marks, list.note) }
         if let best {
             // The panel first: getting the voice ready can take a second or two.
-            Shared.handOver(Shared.OfferText(lines: best.lines, at: now))
-            speak(best.offer(at: now), on: .amazonFlex, now: now)
+            var text = Shared.OfferText(lines: best.lines, at: now)
+            text.start = BlockReader.start(best, in: lines, now: now)
+            text.station = BlockReader.isDetails(lines) ? BlockReader.address(lines) : nil
+            Shared.handOver(text)
+            speak(best.offer(at: now), text, on: .amazonFlex, now: now)
             Shared.appendRecent(Shared.OfferText(lines: lines, at: now))
         }
         writeStats(force: best != nil)
@@ -346,13 +358,21 @@ final class WatchPipeline {
         Areas.match(lines, areas: (try? JSONDecoder().decode(DriverProfile.self, from: snap.profileJSON))?.avoidAreas)
     }
 
-    private func speak(_ offer: Offer, lines: [String] = [], onto base: Offer? = nil, on sensed: Platform?, now: Date) {
+    private func speak(_ offer: Offer, _ text: Shared.OfferText, on sensed: Platform?, now: Date) {
         guard let snap = Self.snapshot(), snap.speak else { return }
         var o = offer
         o.platform = sensed ?? Platform(rawValue: snap.platform) ?? .other
-        o.avoid = area(lines, snap)
-        let verdict = ValueModel.extraVerdict(o, onto: base) { Self.verdict($0, snap: snap, now: now) }
-        speaker.say(verdict, in: snap.voice)
+        o.avoid = area(text.lines, snap)
+        func say(_ o: Offer) {
+            speaker.say(ValueModel.extraVerdict(o, onto: text.onto) { Self.verdict($0, snap: snap, now: now) }, in: snap.voice)
+        }
+        guard let facts else { say(o); return }
+        let known = o
+        Task {
+            var o = known
+            o.facts = await facts(known, text)
+            say(o)
+        }
     }
 
     static func verdict(_ o: Offer, snap: Shared.ContextSnapshot, now: Date) -> Verdict {
@@ -419,10 +439,10 @@ final class WatchPipeline {
                                          bytesPerRow: CVPixelBufferGetBytesPerRowOfPlane(pb, 0))
         }
         guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
-        // Raw BGRA bytes (channels mixed): not true luma, but stable enough to notice that the screen changed.
-        return FrameSignature.sample(luma: base.assumingMemoryBound(to: UInt8.self),
-                                     width: CVPixelBufferGetWidth(pb) * 4,
+        // BGRA: the green byte of each pixel is close to its brightness.
+        return FrameSignature.sample(luma: base.assumingMemoryBound(to: UInt8.self) + 1,
+                                     width: CVPixelBufferGetWidth(pb),
                                      height: CVPixelBufferGetHeight(pb),
-                                     bytesPerRow: CVPixelBufferGetBytesPerRow(pb))
+                                     bytesPerRow: CVPixelBufferGetBytesPerRow(pb), pixelStride: 4)
     }
 }

@@ -16,6 +16,16 @@ public enum Areas {
         }
     }
 
+    /// Where the order goes: the last address on the card. Nil when only the store is shown.
+    public static func dropOff(_ lines: [String]) -> String? {
+        guard let start = lines.firstIndex(where: { OfferParser.isMostlyMoney($0) && !OfferParser.money(in: $0).isEmpty }) else { return nil }
+        return lines[(start + 1)...].last { l in
+            // The store's own address stands in brackets behind its name.
+            !l.contains("(") && !l.contains("$") && l.count <= 80
+                && l.range(of: #"[A-Za-z0-9] & [A-Za-z0-9]|\b(St|Ave|Blvd|Dr|Rd|Pl|Way|Hwy|Ln|Ct)\b.*, *[A-Z]"#, options: .regularExpression) != nil
+        }
+    }
+
     private static func plain(_ s: String) -> String {
         s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
     }

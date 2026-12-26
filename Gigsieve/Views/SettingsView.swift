@@ -51,6 +51,11 @@ struct SettingsView: View {
                         LabeledContent("Areas I'd rather avoid", value: model.profile.avoidAreas.map { $0.isEmpty ? "none" : "\($0.count)" } ?? "none")
                     }
                 }
+                Section {
+                    Toggle("Use Apple Maps", isOn: $model.useMaps)
+                } footer: {
+                    Text("Finds out whether an order ends near restaurants or in a quiet area, and how long the way to an Amazon station takes right now. For this Apple receives the address and your location. Off, everything stays on this phone.")
+                }
                 Section { PlacePicker() } footer: { if let t = PlacePicker.note(model.profile) { Text(t) } }
                 Section {
                     Button { model.showPro = true } label: {
@@ -63,7 +68,7 @@ struct SettingsView: View {
                     NavigationLink("Battery and diagnostics") { DiagnosticsView() }
                 }
                 Section("Privacy") {
-                    Text("Everything is read and decided on this phone. No screen recording is saved, nothing is sent, and Gigsieve never taps or logs in for you. The text of the last 50 offers and the finished trips you open stay on this phone.")
+                    Text("Everything is read and decided on this phone. No screen recording is saved or sent, and we receive nothing. Only if you switch on Apple Maps does Apple get addresses to look up. Gigsieve never taps or logs in for you. The text of the last 50 offers and the finished trips you open stay on this phone.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

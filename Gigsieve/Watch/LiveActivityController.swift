@@ -94,7 +94,7 @@ final class LiveActivityController {
         push(paused ? .paused : .waiting)
     }
 
-    func show(offer: Offer, verdict: Verdict) {
+    func show(offer: Offer, verdict: Verdict, quiet: Bool = false) {
         guard !paused else { return }
         let kind: VerdictActivity.ContentState.Kind
         let title: LocalizedStringResource
@@ -109,7 +109,7 @@ final class LiveActivityController {
         // The alert opens the Dynamic Island and plays a sound, so two SKIPs in a row still look like two offers.
         push(.init(kind: kind, pay: offer.pay, perHour: verdict.netPerHour, reason: reason,
                    prop22Floor: verdict.prop22Floor, extra: offer.isExtra),
-             alert: AlertConfiguration(title: title, body: "\(reason)", sound: .default))
+             alert: quiet ? nil : AlertConfiguration(title: title, body: "\(reason)", sound: .default))
         // An offer is only on screen for about a minute: then go back to waiting, so an old verdict never lingers.
         backToWaiting(after: 60)
     }

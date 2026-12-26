@@ -16,14 +16,14 @@ public struct FrameSignature: Equatable, Sendable {
     }
 
     /// Samples a full-resolution luma plane (e.g. plane 0 of a 420f pixel buffer) by nearest pixel.
-    public static func sample(luma base: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int) -> FrameSignature {
+    public static func sample(luma base: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int, pixelStride: Int = 1) -> FrameSignature {
         var out = [UInt8](repeating: 0, count: Self.width * Self.height)
         for y in 0..<Self.height {
             let sy = min(height - 1, (y * height + height / 2) / Self.height)
             let row = base + sy * bytesPerRow
             for x in 0..<Self.width {
                 let sx = min(width - 1, (x * width + width / 2) / Self.width)
-                out[y * Self.width + x] = row[sx]
+                out[y * Self.width + x] = row[sx * pixelStride]
             }
         }
         return FrameSignature(luma: out)
@@ -48,6 +48,19 @@ public struct FrameSignature: Equatable, Sendable {
         return Double(f) / Double(Self.height)...Double(l + 1) / Double(Self.height)
     }
 
+    /// How much of the lower half is made of rows in one flat tone, as on a card or a list. A map has hardly any
+    /// (0…0.11 on real screens, cards 0.33 and more), so an offer card shows itself without any text being read.
+    public var flatShare: Double {
+        let rows = 58..<122, columns = 4..<60
+        var flat = 0
+        for y in rows {
+            let row = luma[(y * Self.width + columns.lowerBound)..<(y * Self.width + columns.upperBound)]
+            let middle = Int(row.sorted()[columns.count / 2])
+            if row.filter({ abs(Int($0) - middle) <= 4 }).count * 5 >= columns.count * 4 { flat += 1 }
+        }
+        return Double(flat) / Double(rows.count)
+    }
+
     #if canImport(CoreGraphics)
     public static func from(_ image: CGImage) -> FrameSignature? {
         var out = [UInt8](repeating: 0, count: width * height)
@@ -67,8 +80,14 @@ public struct FrameSignature: Equatable, Sendable {
 /// Decides when a frame is worth reading. Compares with the last frame that was read, not with the last one looked at:
 /// a card that comes up in small steps would otherwise never count as a change.
 public struct ChangeGate: Sendable {
+    /// Between two reads of text, unless a card has just come up.
     public var minInterval: TimeInterval
+    /// Between two looks at the thumbnail, which cost next to nothing. Nil: the same.
+    public var lookInterval: TimeInterval?
     public var threshold: Double
+    /// The last look saw a change but it was too early to read it: the frame must be looked at again.
+    public private(set) var withheld = false
+    private var lastRead: Date = .distantPast
     private var last: FrameSignature?
     private var lastCheck: Date = .distantPast
     private var again = false
@@ -78,22 +97,34 @@ public struct ChangeGate: Sendable {
     }
 
     /// True when enough time passed (cheap) — call before building a signature.
-    public func wantsFrame(at now: Date) -> Bool { now.timeIntervalSince(lastCheck) >= minInterval }
+    public func wantsFrame(at now: Date) -> Bool { now.timeIntervalSince(lastCheck) >= (lookInterval ?? minInterval) }
 
     /// The last read may have caught a card that was still being drawn: read the whole screen once it has moved at all.
     public mutating func lookAgain() { again = true }
 
     /// When the next look is due.
-    public var nextLook: Date { lastCheck.addingTimeInterval(minInterval) }
+    public var nextLook: Date { lastCheck.addingTimeInterval(lookInterval ?? minInterval) }
 
     /// Returns the changed band (or the full frame on the first call) when OCR should run.
     public mutating func check(_ sig: FrameSignature, at now: Date) -> ClosedRange<Double>? {
         lastCheck = now
-        guard let prev = last else { last = sig; return 0...1 }
+        withheld = false
+        guard let prev = last else { last = sig; lastRead = now; return 0...1 }
         let d = sig.difference(prev)
-        if again, d >= 0.001 { again = false; last = sig; return 0...1 }
+        if again, d >= 0.001 { again = false; last = sig; lastRead = now; return 0...1 }
         guard d >= threshold else { return nil }
+        let flat = sig.flatShare
+        // A card came up over the map: read it now, however warm the phone is and however long nothing happened.
+        if flat >= 0.25, flat - prev.flatShare >= 0.12 {
+            last = sig
+            lastRead = now
+            return max(sig.changedBand(from: prev)?.lowerBound ?? 0, 0.35)...1
+        }
+        // Another card in the place of the last one looks just as flat.
+        let wait = flat >= 0.25 ? min(minInterval, 1.5) : minInterval
+        guard now.timeIntervalSince(lastRead) >= wait - 0.01 else { withheld = true; return nil }
         last = sig
+        lastRead = now
         return sig.changedBand(from: prev) ?? (0...1)
     }
 }
@@ -115,7 +146,16 @@ public enum ReadingPace {
         let saving = lowPower || heat == .warm
         if list { return saving ? 0.9 : 0.5 }
         if saving { return 2 }
-        // An offer card stays for ten seconds or more, so a long stretch of map can be looked at less often.
-        return misses >= 40 ? base * 2.2 : misses >= 10 ? base * 1.6 : base
+        // A card that comes up is read at once in any case (`ChangeGate`), so a long stretch of map needs few reads.
+        return misses >= 40 ? base * 3 : misses >= 10 ? base * 2 : base
+    }
+
+    /// Between two looks at the thumbnail: this is what decides how soon a new card is seen.
+    public static func look(lowPower: Bool, heat: Heat) -> TimeInterval {
+        switch heat {
+        case .tooHot: return 1
+        case .hot: return 0.6
+        case .cool, .warm: return lowPower ? 0.5 : 0.3
+        }
     }
 }

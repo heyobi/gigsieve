@@ -3,7 +3,7 @@ import OfferKit
 import SwiftUI
 
 /// App state. Everything is stored on this phone (App Group container shared with the watcher).
-/// There is no network code in this target: cloud features will live behind `CloudGate` (Coach subscription only).
+/// Only `Places` (Apple Maps, off by default) and StoreKit use the network, both through Apple: cloud features will live behind `CloudGate` (Coach subscription only).
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
@@ -26,6 +26,11 @@ final class AppModel: ObservableObject {
     /// The apps this driver works with. Only these are switched to automatically; choosing one by hand adds it.
     @Published var myApps: Set<String> { didSet { defaults.set(Array(myApps), forKey: "myApps"); writeSnapshot() } }
     @Published var activePlatform: Platform { didSet { if !myApps.contains(activePlatform.prop22Group) { myApps.insert(activePlatform.prop22Group) }; defaults.set(activePlatform.rawValue, forKey: "platform"); writeSnapshot(); liveActivity.setPlatform(activePlatform.displayName) } }
+    /// Asks Apple Maps about drop-offs and stations. Off until the driver switches it on.
+    @Published var useMaps: Bool { didSet {
+        defaults.set(useMaps, forKey: "useMaps")
+        if useMaps { if inAppWatching && eyeOpen { Whereabouts.shared.start() } else { Whereabouts.shared.ask() } } else { Whereabouts.shared.stop() }
+    } }
     @Published var speak: Bool { didSet { defaults.set(speak, forKey: "speak"); writeSnapshot() } }
 
     /// Nil: the phone's language.
@@ -78,6 +83,7 @@ final class AppModel: ObservableObject {
         if let o = d.string(forKey: "otherPlatform").flatMap(Platform.init), !apps.contains(o.prop22Group) { d.removeObject(forKey: "otherPlatform") }
         voice = d.string(forKey: "voice").flatMap(VoiceLanguage.init)
         speak = d.object(forKey: "speak") as? Bool ?? true
+        useMaps = d.bool(forKey: "useMaps")
         ledger = LedgerStore.load() ?? Ledger()
         if !d.bool(forKey: "cleaned7") {
             // Builds up to 6 also recorded our own screen and other pages as offers. Trips stay; the old file is kept.
@@ -294,6 +300,22 @@ final class AppModel: ObservableObject {
         if let last { liveActivity.show(offer: last.offer, verdict: last.verdict) }
         if let o = last?.offer, ledger.append(.offerSeen(o)) { LedgerStore.save(ledger) }
         refreshToday()
+        if let o = last?.offer, useMaps { addFacts(o, text) }
+    }
+
+    /// The first answer stands at once; the map may refine it a moment later, without another sound.
+    private func addFacts(_ offer: Offer, _ text: Shared.OfferText) {
+        let state = profile.state
+        Task {
+            await Places.shared.setState(state)
+            guard let f = await Places.shared.facts(offer, text), Date().timeIntervalSince(text.at) < 20,
+                  let now = last, now.offer.seenAt == offer.seenAt, now.offer.pay == offer.pay else { return }
+            var o = now.offer
+            o.facts = f
+            let v = ValueModel.extraVerdict(o, onto: text.onto) { decide($0, now: text.at) }
+            last = (o, v, now.lines)
+            liveActivity.show(offer: o, verdict: v, quiet: true)
+        }
     }
 
     // MARK: in-app watcher (iOS 27)
@@ -305,6 +327,7 @@ final class AppModel: ObservableObject {
             (screenWatcher as? ScreenWatcher)?.setPaused(!open)
             liveActivity.setPaused(!open)
             eyeOpen = open
+            if useMaps { if open { Whereabouts.shared.start() } else { Whereabouts.shared.stop() } }
         } else if open {
             tab = .live
             toggleInAppWatch()
@@ -352,6 +375,10 @@ final class AppModel: ObservableObject {
         w.onPlatform = { [weak self] p in Task { @MainActor in self?.sensed(p) } }
         w.onHint = { [weak self] t in Task { @MainActor in self?.liveActivity.note(t, for: 45) } }
         w.onList = { [weak self] marks, note in Task { @MainActor in self?.liveActivity.showList(marks, note: note) } }
+        w.facts = { [weak self] o, t in
+            guard let self, await self.useMaps else { return nil }
+            return await Places.shared.facts(o, t, within: 0.9)
+        }
         screenWatcher = w
         return w
     }
@@ -361,12 +388,14 @@ final class AppModel: ObservableObject {
         case .running:
             inAppWatching = true
             eyeOpen = true
+            if useMaps { Whereabouts.shared.start() }
             if !ledger.isOnline, ledger.append(.online(platforms: [activePlatform], at: Date())) { LedgerStore.save(ledger) }
             liveActivity.start(platform: activePlatform.displayName)
         case .stopped(let error):
             let wasWatching = inAppWatching
             inAppWatching = false
             eyeOpen = false
+            Whereabouts.shared.stop()
             watchError = error
             if !showingSample, ledger.isOnline, ledger.append(.offline(at: Date())) { LedgerStore.save(ledger); writeSnapshot() }
             if wasWatching, error != nil { liveActivity.lost() } else { liveActivity.end() }

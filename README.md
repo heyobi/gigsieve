@@ -22,7 +22,7 @@ watching once. When a delivery app shows an offer card, Gigsieve reads it on the
 - **Never taps, accepts or declines for you.** It is advice only; you decide in your delivery app.
 - **Never asks for your driver-account login** and never talks to any delivery platform's servers.
 - **Never stores or sends screen images.** Only the recognised text of an offer card is kept, on your phone.
-- Free and Pro have **no network code at all**. A possible future, optional "Coach" subscription (cloud backup,
+- **No server of ours.** The only network use is Apple's: buying Pro, and Apple Maps if the driver switches it on (off by default). A possible future, optional "Coach" subscription (cloud backup,
   AI shift summaries) is the only place where a server would be used. It is gated in code by
   [`CloudGate`](OfferKit/Sources/OfferKit/CloudGate.swift), with a daily cost cap.
 

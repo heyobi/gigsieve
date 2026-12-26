@@ -21,6 +21,9 @@ enum Shared {
         var at: Date
         /// For an extra order: the one it is added to.
         var onto: Offer?
+        /// For a block: when it starts and the address of its station, where the page shows them.
+        var start: Date?
+        var station: String?
     }
 
     static var snapshotURL: URL { container.appendingPathComponent("context.json") }

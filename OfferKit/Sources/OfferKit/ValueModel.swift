@@ -153,11 +153,26 @@ public struct ValueModel: Sendable {
             v.reasons.insert(String(format: kind == v.kind ? "%@: counts $%.0f less, as you asked" : "%@: not worth it without $%.0f more", area, p.areaExtra), at: 0)
             v.kind = kind
         }
+        if o.platform != .amazonFlex, let n = o.facts?.foodNearby {
+            if n <= Self.quietArea {
+                // The way back to where orders are is unpaid. Takes the area the driver avoids into account as well.
+                var less = o
+                less.pay = max(0.01, o.pay - Self.quietCost - (o.avoid == nil ? 0 : p.areaExtra))
+                let kind = answer(less, profile: p, context: context, pace: pace).kind
+                v.reasons.insert(n == 0 ? "Ends where there are no restaurants nearby" : "Ends in a quiet area, few restaurants nearby", at: 0)
+                v.kind = kind
+            } else if n >= Self.busyArea { v.reasons.append("Ends near many restaurants") }
+        }
         if p.payRule == .seattle, o.platform != .amazonFlex, let miles = o.miles {
             v.reasons.append(String(format: "Seattle minimum: about $%.2f before tips", Region.seattleMinimum(minutes: o.engagedMinutes, miles: miles, at: o.seenAt)))
         }
         return v
     }
+
+    /// Food places within about a kilometre of the drop-off. First guesses, not measured.
+    static let quietArea = 3, busyArea = 15
+    /// What an empty drive back is taken to cost, dollars.
+    static let quietCost = 1.5
 
     private func answer(_ o: Offer, profile p: DriverProfile, context: MarketContext?, pace: Double) -> Verdict {
         if o.platform == .amazonFlex { return blockVerdict(o, profile: p) }
@@ -175,18 +190,27 @@ public struct ValueModel: Sendable {
         p.goal == .custom ? p.rules.minPerHour : (p.goal ?? .balanced).perHour
     }
 
-    public static func blockPerHour(pay: Double, minutes: Double, profile p: DriverProfile) -> Double {
-        pay / max((minutes + p.stationMinutes) / 60, 0.25)
+    public static func blockPerHour(pay: Double, minutes: Double, profile p: DriverProfile, travel: Double? = nil) -> Double {
+        pay / max((minutes + (travel ?? p.stationMinutes)) / 60, 0.25)
     }
 
     private func blockVerdict(_ o: Offer, profile p: DriverProfile) -> Verdict {
-        let perHour = Self.blockPerHour(pay: o.pay, minutes: o.engagedMinutes, profile: p), bar = Self.blockBar(p)
+        let perHour = Self.blockPerHour(pay: o.pay, minutes: o.engagedMinutes, profile: p, travel: o.facts?.travel), bar = Self.blockBar(p)
         let h = Int(o.engagedMinutes) / 60, m = Int(o.engagedMinutes) % 60
         let length = [h > 0 ? "\(h) hour\(h == 1 ? "" : "s")" : nil, m > 0 ? "\(m) minutes" : nil].compactMap { $0 }.joined(separator: " ")
-        return Verdict(kind: perHour >= bar ? .take : (perHour < bar * 0.9 ? .skip : .close), value: perHour / bar - 1,
-                       netPerHour: perHour, payPerMile: nil,
-                       reasons: [length + " block", String(format: "Counts %.0f minutes to get there. Gas and extra tips not included", p.stationMinutes)],
-                       usedModel: false, realMinutes: o.engagedMinutes + p.stationMinutes, speaksMinutes: false)
+        var kind: Verdict.Kind = perHour >= bar ? .take : (perHour < bar * 0.9 ? .skip : .close)
+        let travel = o.facts?.travel ?? p.stationMinutes
+        var reasons = [length + " block", String(format: o.facts?.travel == nil ? "Counts %.0f minutes to get there. Gas and extra tips not included"
+                                                 : "%.0f minutes away with traffic now. Gas and extra tips not included", travel)]
+        if let late = o.facts?.lateBy {
+            if late > 0 {
+                // A few minutes can be made up or not; more than that cannot.
+                kind = late > 5 || kind == .skip ? .skip : .close
+                reasons.insert(String(format: "%.0f minutes away: you would be %.0f late", travel, max(1, late)), at: 0)
+            } else if late > -60 { reasons.insert(String(format: "%.0f minutes away: there %.0f minutes early", travel, -late), at: 0) }
+        }
+        return Verdict(kind: kind, value: perHour / bar - 1, netPerHour: perHour, payPerMile: nil, reasons: reasons,
+                       usedModel: false, realMinutes: o.engagedMinutes + travel, speaksMinutes: false)
     }
 
     /// Time and miles in one number: dollars per real hour after car costs, against the chosen goal.

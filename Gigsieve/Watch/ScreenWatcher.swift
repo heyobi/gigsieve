@@ -20,6 +20,7 @@ enum WatchState {
 final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
     private let onState: (WatchState) -> Void
     var onPlatform: (Platform) -> Void = { _ in }
+    var facts: ((Offer, Shared.OfferText) async -> Offer.Facts?)?
     var onHint: (String) -> Void = { _ in }
     var onList: ([Verdict.Kind], String) -> Void = { _, _ in }
     private let frames = DispatchQueue(label: "gigsieve.watch.frames", qos: .userInitiated)
@@ -98,6 +99,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: frames)
         let p = pipeline ?? WatchPipeline(source: .inApp, fast: false)
         p.onPlatform = onPlatform
+        p.facts = facts
         p.onHint = onHint
         p.onList = onList
         p.setOwnScreen(UIApplication.shared.applicationState != .background)
@@ -187,6 +189,7 @@ final class ScreenWatcher: NSObject, SCContentSharingPickerObserver, SCStreamOut
 final class ScreenWatcher {
     private let onState: (WatchState) -> Void
     var onPlatform: (Platform) -> Void = { _ in }
+    var facts: ((Offer, Shared.OfferText) async -> Offer.Facts?)?
     var onHint: (String) -> Void = { _ in }
     var onList: ([Verdict.Kind], String) -> Void = { _, _ in }
     private var pipeline: WatchPipeline?
@@ -203,6 +206,7 @@ final class ScreenWatcher {
         }
         let p = WatchPipeline(source: .inApp, fast: false)
         p.onPlatform = onPlatform
+        p.facts = facts
         p.onHint = onHint
         p.onList = onList
         pipeline = p
