@@ -46,6 +46,10 @@ public struct DriverProfile: Codable, Sendable {
     /// Minutes to reach the station before a block starts paying (nil: 20).
     public var blockTravelMinutes: Double?
     public var stationMinutes: Double { blockTravelMinutes ?? 20 }
+    /// Areas the driver would rather not go to, and how much more an order there must pay (nil: $4).
+    public var avoidAreas: [String]?
+    public var avoidExtra: Double?
+    public var areaExtra: Double { avoidExtra ?? 4 }
     /// Empty return miles as a share of trip miles (driving back to a busy area).
     public var returnShare: Double
     /// Free rules (also used as the cold-start fallback for Pro).
@@ -141,6 +145,14 @@ public struct ValueModel: Sendable {
     /// The one entry point. Without `context` it is the free verdict.
     public func decide(_ o: Offer, profile p: DriverProfile, context: MarketContext?, pace: Double = 1) -> Verdict {
         var v = answer(o, profile: p, context: context, pace: pace)
+        if let area = o.avoid, o.platform != .amazonFlex {
+            // The numbers stay what they are; only the answer asks for more.
+            var less = o
+            less.pay = max(0.01, o.pay - p.areaExtra)
+            let kind = answer(less, profile: p, context: context, pace: pace).kind
+            v.reasons.insert(String(format: kind == v.kind ? "%@: counts $%.0f less, as you asked" : "%@: not worth it without $%.0f more", area, p.areaExtra), at: 0)
+            v.kind = kind
+        }
         if p.payRule == .seattle, o.platform != .amazonFlex, let miles = o.miles {
             v.reasons.append(String(format: "Seattle minimum: about $%.2f before tips", Region.seattleMinimum(minutes: o.engagedMinutes, miles: miles, at: o.seenAt)))
         }

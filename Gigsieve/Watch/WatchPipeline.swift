@@ -28,6 +28,8 @@ final class WatchPipeline {
     private var pending: (CVPixelBuffer, CGImagePropertyOrientation)?
     private var pendingSet = false
     private var readingBlocks = false
+    /// The app the last order card or page belonged to, for cards that do not name theirs.
+    private var orderApp: Platform?
     /// The driver is scrolling through earnings: rows must not slip by between two looks.
     private var readingEarnings = false
     private let baseInterval: TimeInterval
@@ -212,7 +214,7 @@ final class WatchPipeline {
                     let text = Shared.OfferText(lines: lines, at: now, onto: onto)
                     Shared.handOver(text)
                     Shared.appendRecent(text)
-                    self.speak(offer, onto: onto, on: sensed, now: now)
+                    self.speak(offer, lines: lines, onto: onto, on: sensed, now: now)
                 }
                 self.writeStats(force: announce != nil)
             }
@@ -248,21 +250,32 @@ final class WatchPipeline {
 
     /// The page itself says which app it is, so the driver need not choose. Rides and food of one company count as one.
     private func sense(_ lines: [String]) -> Platform? {
-        guard let onPlatform, let p = AppSense.platform(lines.map { $0.lowercased() }),
-              let snap = Self.snapshot(), let now = Platform(rawValue: snap.platform),
-              snap.apps?.contains(p.prop22Group) ?? true else { return nil }
-        if p.prop22Group != now.prop22Group { onPlatform(p); return p }
+        guard let snap = Self.snapshot(), let now = Platform(rawValue: snap.platform) else { return nil }
+        var found = AppSense.platform(lines.map { $0.lowercased() })
+        // An order card can never be a Flex block, even when it does not say whose it is.
+        if found == nil, now == .amazonFlex, AppSense.isOrderCard(lines) {
+            found = orderApp ?? [Platform.uberEats, .doorDash, .instacart, .grubhub].first { snap.apps?.contains($0.prop22Group) ?? true } ?? .uberEats
+        }
+        guard let p = found, snap.apps?.contains(p.prop22Group) ?? true else { return nil }
+        if p != .amazonFlex { orderApp = p }
+        if p.prop22Group != now.prop22Group { onPlatform?(p); return p }
         return now
     }
 
     /// Amazon Flex shows a list of blocks that changes with every refresh, not one offer card.
-    /// Returns true when that app is selected, whatever was found.
+    /// Returns true when the page was one of its pages. Any other page goes the usual way, whichever app is selected.
     private func handleBlocks(_ lines: inout [String], _ pixels: CVPixelBuffer, _ orientation: CGImagePropertyOrientation,
                               sensed: Platform?, band: ClosedRange<Double>, now: Date, started: Date) -> Bool {
         let snap = Self.snapshot()
         let flex = (sensed?.rawValue ?? snap?.platform) == Platform.amazonFlex.rawValue
-        guard flex, let snap else {
-            lock.lock(); readingBlocks = false; lock.unlock()
+        guard flex, let snap, sensed == .amazonFlex || AppSense.isBlockPage(lines), !AppSense.isOrderCard(lines) else {
+            lock.lock()
+            readingBlocks = false
+            // The page was left, not just a corner of it redrawn: its answer goes too.
+            let left = band.upperBound - band.lowerBound >= 0.6 && lastPage != .other
+            if left { lastPage = .other; lastList = ([], ""); blocks.closed() }
+            lock.unlock()
+            if left { onList?([], "") }
             return false
         }
         // Most of a Flex shift is a moving map. Only something that looks like offers is worth the whole screen.
@@ -329,10 +342,15 @@ final class WatchPipeline {
 
     // MARK: verdict without the app (the app may be asleep while the driver app is in front)
 
-    private func speak(_ offer: Offer, onto base: Offer? = nil, on sensed: Platform?, now: Date) {
+    private func area(_ lines: [String], _ snap: Shared.ContextSnapshot) -> String? {
+        Areas.match(lines, areas: (try? JSONDecoder().decode(DriverProfile.self, from: snap.profileJSON))?.avoidAreas)
+    }
+
+    private func speak(_ offer: Offer, lines: [String] = [], onto base: Offer? = nil, on sensed: Platform?, now: Date) {
         guard let snap = Self.snapshot(), snap.speak else { return }
         var o = offer
         o.platform = sensed ?? Platform(rawValue: snap.platform) ?? .other
+        o.avoid = area(lines, snap)
         let verdict = ValueModel.extraVerdict(o, onto: base) { Self.verdict($0, snap: snap, now: now) }
         speaker.say(verdict, in: snap.voice)
     }

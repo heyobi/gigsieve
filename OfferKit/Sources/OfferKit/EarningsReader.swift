@@ -223,14 +223,31 @@ public struct EarningsReader: Sendable {
 
 /// Which delivery app is in front, from words only that app uses. Nil when the page does not say.
 public enum AppSense {
+    private static func hasStation(_ l: String) -> Bool { l.range(of: #"\([a-z]{2,4}\d{1,2}\)"#, options: .regularExpression) != nil }
+
+    /// A list or page of delivery blocks. The app chosen before does not count: only what the page itself shows.
+    public static func isBlockPage(_ lines: [String]) -> Bool {
+        let lower = lines.map { $0.lowercased() }
+        return BlockReader.isDetails(lines) || lower.contains { BlockReader.windowMinutes($0) != nil || hasStation($0) }
+            || lower.contains("refresh") && lower.contains { $0.contains("offer") }
+    }
+
+    /// The card of a single order, in whichever app. It must get its answer even when blocks are what was read last.
+    public static func isOrderCard(_ lines: [String]) -> Bool {
+        let lower = lines.map { $0.lowercased() }
+        guard !isBlockPage(lines), !OfferParser.isPastTrip(lower), !EarningsReader.isEarningsPage(lower) else { return false }
+        return OfferParser.isTapCard(lower) || OfferParser.isUnreadOffer(lines)
+    }
+
     public static func platform(_ lower: [String]) -> Platform? {
+        // An app's name alone says nothing about Flex: it also stands under the icon on the Home Screen and on notifications.
         // Labels, not sentences: a message or web page that merely mentions an app must not switch to it.
         func has(_ words: [String]) -> Bool { lower.contains { l in words.contains { l.contains($0) && l.count <= $0.count + 4 } } }
         // A scrolled list has lost its heading: only stations with their codes and time windows are left.
         let windows = lower.filter { BlockReader.windowMinutes($0) != nil }.count
         let stations = lower.filter { $0.range(of: #"\([a-z]{2,4}\d{1,2}\)"#, options: .regularExpression) != nil }.count
         if windows >= 1 && (stations >= 1 || lower.contains("offers") && lower.contains("refresh")) { return .amazonFlex }
-        if EarningsReader.isFlexPage(lower) || has(["instant offer map", "amazon flex", "station location", "scheduled to deliver"])
+        if EarningsReader.isFlexPage(lower) || has(["instant offer map", "station location", "scheduled to deliver"])
             || has(["stations ("]) && lower.contains(where: { $0.range(of: #"\d+ of \d+ offers?"#, options: .regularExpression) != nil }) { return .amazonFlex }
         if EarningsReader.isActivityList(lower) || has(["uber eats", "uber pro"]) || OfferParser.isUberCard(lower)
             || lower.contains(where: { $0.contains("expected tip") || $0.contains("opportunities available") }) { return .uberEats }

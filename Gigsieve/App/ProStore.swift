@@ -51,7 +51,7 @@ final class ProStore: ObservableObject {
         busy = true
         defer { busy = false }
         await load()
-        guard let product else { message = "The App Store is not reachable right now. Try again later."; return }
+        guard let product else { message = "The App Store did not send a price for Pro, so it can't be bought right now. Nothing was charged."; return }
         do {
             switch try await product.purchase() {
             case .success(.verified(let t)): await t.finish(); await refresh()

@@ -53,6 +53,8 @@ public struct Offer: Codable, Equatable, Sendable {
     public var items: Int?
     /// Offered on top of an order already accepted ("+$8.00"): pay, time and miles are only what it adds.
     public var isExtra: Bool?
+    /// The area the driver would rather avoid that this order goes to, as they named it.
+    public var avoid: String?
 
     public init(platform: Platform, pay: Double, includesTip: Bool = false, minutes: Double? = nil,
                 miles: Double? = nil, stops: Int = 1, store: String? = nil, deliverByMinutes: Double? = nil,

@@ -46,6 +46,11 @@ struct SettingsView: View {
                         Button("Hear an example", systemImage: "speaker.wave.2") { model.previewVoice() }
                     }
                 }
+                Section {
+                    NavigationLink { AreasView() } label: {
+                        LabeledContent("Areas I'd rather avoid", value: model.profile.avoidAreas.map { $0.isEmpty ? "none" : "\($0.count)" } ?? "none")
+                    }
+                }
                 Section { PlacePicker() } footer: { if let t = PlacePicker.note(model.profile) { Text(t) } }
                 Section {
                     Button { model.showPro = true } label: {
@@ -155,6 +160,50 @@ struct AdvancedView: View {
     private var pace: String {
         let d = ((model.profile.shopPace ?? 1) - 1) * 100
         return abs(d) < 1 ? "as shown" : String(format: "%.0f%% %@", abs(d), d > 0 ? "longer" : "less time")
+    }
+}
+
+/// Places the driver would only go to for more money. Found by the words on the card.
+struct AreasView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var new = ""
+
+    private var areas: [String] { model.profile.avoidAreas ?? [] }
+
+    var body: some View {
+        Form {
+            Section {
+                Stepper(value: Binding(get: { model.profile.areaExtra }, set: { model.profile.avoidExtra = $0 }), in: 1...20, step: 1) {
+                    LabeledContent("Must pay this much more", value: String(format: "$%.0f", model.profile.areaExtra))
+                }
+            } footer: { Text("An order that goes there, or is picked up there, is judged as if it paid this much less.") }
+            Section {
+                if model.profile.state == "CA" {
+                    Toggle(Areas.downtownLA, isOn: Binding(get: { areas.contains(Areas.downtownLA) },
+                                                           set: { on in model.profile.avoidAreas = areas.filter { $0 != Areas.downtownLA } + (on ? [Areas.downtownLA] : []) }))
+                }
+                ForEach(areas.filter { $0 != Areas.downtownLA }, id: \.self) { Text($0) }
+                    .onDelete { at in
+                        let own = areas.filter { $0 != Areas.downtownLA }
+                        let gone = Set(at.map { own[$0] })
+                        model.profile.avoidAreas = areas.filter { !gone.contains($0) }
+                    }
+                HStack {
+                    TextField("Street, town or store", text: $new).onSubmit(add)
+                    Button("Add", action: add).disabled(trimmed.count < 3)
+                }
+            } footer: { Text("Gigsieve looks for these words in the addresses on the offer card. Downtown is told by its street names, so an order can slip through when the card shows no street.") }
+        }
+        .navigationTitle("Areas to avoid")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var trimmed: String { new.trimmingCharacters(in: .whitespaces) }
+
+    private func add() {
+        guard trimmed.count >= 3 else { return }
+        if !areas.contains(where: { $0.lowercased() == trimmed.lowercased() }) { model.profile.avoidAreas = areas + [trimmed] }
+        new = ""
     }
 }
 
